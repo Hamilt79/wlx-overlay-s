@@ -116,7 +116,10 @@ impl PlayspaceMover {
             if !enabled {
                 self.gravity.reset();
             }
-            log::info!("Space gravity {}", if enabled { "enabled" } else { "disabled" });
+            log::info!(
+                "Space gravity {}",
+                if enabled { "enabled" } else { "disabled" }
+            );
         }
 
         if app
@@ -126,7 +129,10 @@ impl PlayspaceMover {
             .any(|p| p.now.space_boost && !p.before.space_boost)
         {
             let enabled = self.boost.toggle();
-            log::info!("Space boost {}", if enabled { "enabled" } else { "disabled" });
+            log::info!(
+                "Space boost {}",
+                if enabled { "enabled" } else { "disabled" }
+            );
         }
 
         if let Some(data) = self.rotate.as_mut() {
@@ -181,6 +187,8 @@ impl PlayspaceMover {
 
             set_working_copy(&universe, chaperone_mgr, &data.pending_pose);
             chaperone_mgr.commit_working_copy(EChaperoneConfigFile::EChaperoneConfigFile_Live);
+            self.boost_base = None;
+            return; // rotate takes priority over drag when they share a button
         } else {
             for (i, pointer) in app.input_state.pointers.iter().enumerate() {
                 if pointer.now.space_rotate {
@@ -223,8 +231,12 @@ impl PlayspaceMover {
             if !pointer.now.space_drag {
                 // hand this frame's movement to gravity so it can fling from it
                 let drag_pose = data.pose;
-                self.gravity
-                    .mark_end_drag(&app.session.config, relative_pos, drag_pose, app.delta_time);
+                self.gravity.mark_end_drag(
+                    &app.session.config,
+                    relative_pos,
+                    drag_pose.matrix3,
+                    app.delta_time,
+                );
                 self.drag = None;
                 log::info!("End space drag");
                 return;
@@ -248,6 +260,8 @@ impl PlayspaceMover {
             }
             set_working_copy(&universe, chaperone_mgr, &data.pose);
             chaperone_mgr.commit_working_copy(EChaperoneConfigFile::EChaperoneConfigFile_Live);
+            self.boost_base = None;
+            return; // rotate takes priority over drag when they share a button
         } else {
             for (i, pointer) in app.input_state.pointers.iter().enumerate() {
                 if pointer.now.space_drag {
@@ -276,31 +290,34 @@ impl PlayspaceMover {
             }
         }
 
-        if let Some(res) = self.gravity.update(SpaceGravityUpdateParams {
-            dt: app.delta_time,
-            dragging: self.drag.is_some(),
-            config: &app.session.config,
-            floor_height: app.session.config.space_gravity_floor_height,
-        }) {
-            if self.universe == ETrackingUniverseOrigin::TrackingUniverseStanding {
-                let moved = res.playspace_pose.translation - res.previous_pose.translation;
-                let overlay_offset = res.previous_pose.inverse().transform_vector3a(moved) * -1.0;
-                apply_chaperone_offset(overlay_offset, chaperone_mgr);
+        if self.drag.is_none() {
+            if let Some(before) = get_working_copy(&universe, chaperone_mgr) {
+                if let Some(res) = self.gravity.update(SpaceGravityUpdateParams {
+                    dt: app.delta_time,
+                    dragging: false,
+                    config: &app.session.config,
+                    floor_height: app.session.config.space_gravity_floor_height,
+                    current_space_pos: before.translation,
+                    current_playspace_rot: before.matrix3,
+                }) {
+                    let mut after = before;
+                    after.translation += res.playspace_pos_offset;
+                    if self.universe == ETrackingUniverseOrigin::TrackingUniverseStanding {
+                        let overlay_offset = before
+                            .inverse()
+                            .transform_vector3a(res.playspace_pos_offset)
+                            * -1.0;
+                        apply_chaperone_offset(overlay_offset, chaperone_mgr);
+                    }
+                    set_working_copy(&universe, chaperone_mgr, &after);
+                    chaperone_mgr
+                        .commit_working_copy(EChaperoneConfigFile::EChaperoneConfigFile_Live);
+                    if !app.session.config.space_drag_affects_world {
+                        playspace_common::shift_world(overlays, &mut app.anchor, &before, &after);
+                    }
+                    self.boost_base = None;
+                }
             }
-
-            set_working_copy(&universe, chaperone_mgr, &res.playspace_pose);
-            chaperone_mgr.commit_working_copy(EChaperoneConfigFile::EChaperoneConfigFile_Live);
-
-            if !app.session.config.space_drag_affects_world {
-                playspace_common::shift_world(
-                    overlays,
-                    &mut app.anchor,
-                    &res.previous_pose,
-                    &res.playspace_pose,
-                );
-            }
-
-            self.boost_base = None;
         }
 
         if self.drag.is_none() && self.rotate.is_none() && !self.gravity.is_active() {
@@ -541,15 +558,6 @@ impl PlayspaceMover {
                 universe_str(&new_universe)
             );
             self.universe = new_universe;
-        }
-
-        if self.drag.is_some() {
-            log::info!("Space drag interrupted by external change");
-            self.drag = None;
-        }
-        if self.rotate.is_some() {
-            log::info!("Space rotate interrupted by external change");
-            self.rotate = None;
         }
     }
 

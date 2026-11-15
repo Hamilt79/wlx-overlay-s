@@ -1,38 +1,20 @@
-use crate::backend::wayvr::{self, WayVRTask, WvrServerState};
+use std::sync::Arc;
+
+use crate::backend::wayvr::{WayVRTask, WvrServerState};
 use wayvr_ipc::packet_client::{HandsfreeMode, HandsfreeParams};
+use wayvr_ipc::packet_server::PacketServer;
 use wlx_common::config::HandsfreePointer;
 
 use crate::{
-    backend::{
-        self,
-        task::{InputTask, OverlayTask, TaskType},
-    },
-    ipc::signal::WayVRSignal,
+    backend::task::{InputTask, OverlayTask, TaskType, ToggleMode},
+    ipc::{signal::WayVRSignal, window_attrib, window_state},
     state::AppState,
-    windowing::manager::OverlayWindowManager,
+    windowing::{OverlaySelector, manager::OverlayWindowManager},
 };
-
-fn process_tick_tasks(
-    tick_tasks: Vec<backend::wayvr::TickTask>,
-    server_state: &mut WvrServerState,
-) {
-    for tick_task in tick_tasks {
-        match tick_task {
-            backend::wayvr::TickTask::NewExternalProcess(request) => {
-                log::info!("Registering external process with PID {}", request.pid);
-                server_state.add_external_process(request.pid);
-                server_state.manager.add_client(wayvr::client::WayVRClient {
-                    client: request.client,
-                    pid: request.pid,
-                });
-            }
-        }
-    }
-}
 
 pub fn tick_events<O>(
     app: &mut AppState,
-    _overlays: &mut OverlayWindowManager<O>,
+    overlays: &mut OverlayWindowManager<O>,
 ) -> anyhow::Result<()>
 where
     O: Default,
@@ -61,6 +43,61 @@ where
                 app.tasks
                     .enqueue(TaskType::Overlay(OverlayTask::ModifyPanel(custom_task)));
             }
+            WayVRSignal::GetWindowState(connection_id, serial, get_params) => {
+                let result = window_state::get_state(overlays, &get_params);
+                app.ipc_server.send_response(
+                    connection_id,
+                    &PacketServer::WlxWindowStateGetResponse(serial, result),
+                );
+            }
+            WayVRSignal::GetWindowAttrib(connection_id, serial, get_params) => {
+                let result = window_attrib::get_attrib(overlays, &get_params);
+                app.ipc_server.send_response(
+                    connection_id,
+                    &PacketServer::WlxWindowAttribGetResponse(serial, result),
+                );
+            }
+            WayVRSignal::SetWindowAttrib(connection_id, serial, set_params) => {
+                let result = window_attrib::set_attrib(app, overlays, set_params);
+                app.ipc_server.send_response(
+                    connection_id,
+                    &PacketServer::WlxWindowAttribSetResponse(serial, result),
+                );
+            }
+            WayVRSignal::ListOverlays(connection_id, serial, list_params) => {
+                let list = overlays.list_overlays(list_params.visible, list_params.hidden);
+                app.ipc_server.send_response(
+                    connection_id,
+                    &PacketServer::WlxOverlayListResponse(
+                        serial,
+                        wayvr_ipc::packet_server::WlxOverlayList { list },
+                    ),
+                );
+            }
+            WayVRSignal::SetWindowState(set_params) => {
+                let name: Arc<str> = set_params.overlay.clone().into();
+                let field = set_params.field;
+                let value = set_params.value;
+
+                app.tasks.enqueue(TaskType::Overlay(OverlayTask::Modify(
+                    OverlaySelector::Name(name),
+                    Box::new(move |_app, config| window_state::set_field(config, field, value)),
+                )));
+            }
+            WayVRSignal::SetOverlayVisible(overlay, visible) => {
+                let name: Arc<str> = overlay.into();
+                let mode = if visible {
+                    ToggleMode::EnsureOn
+                } else {
+                    ToggleMode::EnsureOff
+                };
+
+                app.tasks
+                    .enqueue(TaskType::Overlay(OverlayTask::ToggleOverlay(
+                        OverlaySelector::Name(name),
+                        mode,
+                    )));
+            }
             WayVRSignal::Handsfree(params) => match params {
                 HandsfreeParams::SetMode(mode) => {
                     let mode = match mode {
@@ -77,10 +114,7 @@ where
         }
     }
 
-    let tick_tasks = WvrServerState::tick_events(app)?;
-    if let Some(wayvr_server) = app.wvr_server.as_mut() {
-        process_tick_tasks(tick_tasks, wayvr_server);
-    }
+    WvrServerState::tick_events(app)?;
 
     Ok(())
 }

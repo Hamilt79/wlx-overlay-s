@@ -2,19 +2,18 @@ use std::{f32::consts::PI, fs::File, sync::Arc};
 
 use glam::{Quat, Vec3A};
 use openxr as xr;
-use vulkano::{
-    command_buffer::CommandBufferUsage, image::view::ImageView,
-    pipeline::graphics::color_blend::AttachmentBlend,
+use wgui::gfx::{
+    BLEND_ALPHA, CommandBufferUsage, ImageView, Scissor, cmd::WGfxClearMode,
+    pipeline::WPipelineCreateInfo,
 };
-use wgui::gfx::{cmd::WGfxClearMode, pipeline::WPipelineCreateInfo};
 use wlx_common::config_io;
 
 use crate::{
     backend::openxr::{
         helpers::{next_chain_insert, translation_rotation_to_posef},
-        swapchain::SwapchainOpts,
+        swapchain::{SwapchainOpts, SwapchainRetirementQueue},
     },
-    graphics::{ExtentExt, GpuFutures, dds::WlxCommandBufferDds},
+    graphics::{GpuFutures, dds::WlxCommandBufferDds},
     state::AppState,
 };
 
@@ -36,8 +35,9 @@ pub(super) struct Skybox {
 impl Skybox {
     pub fn new(xr: &XrState, app: &AppState) -> anyhow::Result<Self> {
         let mut command_buffer = app
-            .gfx
-            .create_xfer_command_buffer(CommandBufferUsage::OneTimeSubmit)?;
+            .gfx_extras
+            .gfx_pool
+            .create_command_buffer(CommandBufferUsage::OneTimeSubmit)?;
 
         let mut maybe_image = None;
 
@@ -76,7 +76,7 @@ impl Skybox {
 
         let view = if let Some(image) = maybe_image {
             command_buffer.build_and_execute_now()?;
-            Some(ImageView::new_default(image)?)
+            Some(app.gfx.create_image_view(image)?)
         } else {
             None
         };
@@ -113,6 +113,15 @@ impl Skybox {
         *self.current_skybox != *app.session.config.skybox_texture
     }
 
+    pub(super) fn retire(mut self, retired_swapchains: &mut SwapchainRetirementQueue) {
+        if let Some(swapchain) = self.sky.take() {
+            retired_swapchains.retire(swapchain);
+        }
+        if let Some(swapchain) = self.grid.take() {
+            retired_swapchains.retire(swapchain);
+        }
+    }
+
     fn prepare_sky<'a>(
         &'a mut self,
         xr: &'a XrState,
@@ -127,7 +136,7 @@ impl Skybox {
         let extent = self
             .view
             .as_ref()
-            .map_or([4096, 4096], ExtentExt::extent_u32arr);
+            .map_or([4096, 4096], |view| view.extent_2d());
 
         let mut swapchain = create_swapchain(xr, app.gfx.clone(), extent, 1, opts)?;
         let tgt = swapchain
@@ -141,11 +150,11 @@ impl Skybox {
             let pipeline = app.gfx.create_pipeline(
                 app.gfx_extras.shaders.get("vert_quad").unwrap(), // want panic
                 app.gfx_extras.shaders.get("frag_srgb").unwrap(), // want panic
-                WPipelineCreateInfo::new(app.gfx.surface_format),
+                WPipelineCreateInfo::new(app.gfx.surface_format()),
             )?;
 
-            let set0 = pipeline.uniform_sampler(0, view.clone(), app.gfx.texture_filter)?;
-            let set1 = pipeline.uniform_buffer_upload(1, vec![1f32])?;
+            let set0 = pipeline.uniform_sampler(0, view.clone(), app.gfx.texture_filter())?;
+            let set1 = pipeline.uniform_buffer_upload(1, &[1f32])?;
             pipeline.create_pass(
                 tgt.extent_f32(),
                 [0.0, 0.0],
@@ -153,13 +162,13 @@ impl Skybox {
                 0..4,
                 0..1,
                 vec![set0, set1],
-                &Default::default(),
+                Scissor::new([0, 0], tgt.extent_2d()),
             )?
         } else {
             let pipeline = app.gfx.create_pipeline(
                 app.gfx_extras.shaders.get("vert_quad").unwrap(), // want panic
                 app.gfx_extras.shaders.get("frag_sky").unwrap(),  // want panic
-                WPipelineCreateInfo::new(app.gfx.surface_format),
+                WPipelineCreateInfo::new(app.gfx.surface_format()),
             )?;
 
             pipeline.create_pass(
@@ -169,18 +178,19 @@ impl Skybox {
                 0..4,
                 0..1,
                 vec![],
-                &Default::default(),
+                Scissor::new([0, 0], tgt.extent_2d()),
             )?
         };
 
         let mut cmd_buffer = app
-            .gfx
-            .create_gfx_command_buffer(CommandBufferUsage::OneTimeSubmit)?;
+            .gfx_extras
+            .gfx_pool
+            .create_command_buffer(CommandBufferUsage::OneTimeSubmit)?;
         cmd_buffer.begin_rendering(tgt, WGfxClearMode::DontCare)?;
         cmd_buffer.run_ref(&pass)?;
         cmd_buffer.end_rendering()?;
 
-        futures.execute(cmd_buffer.queue.clone(), cmd_buffer.build()?)?;
+        futures.execute(cmd_buffer.build()?)?;
 
         self.sky = Some(swapchain);
         Ok(())
@@ -207,7 +217,7 @@ impl Skybox {
         let pipeline = app.gfx.create_pipeline(
             app.gfx_extras.shaders.get("vert_quad").unwrap(), // want panic
             app.gfx_extras.shaders.get("frag_grid").unwrap(), // want panic
-            WPipelineCreateInfo::new(app.gfx.surface_format).use_blend(AttachmentBlend::alpha()),
+            WPipelineCreateInfo::new(app.gfx.surface_format()).use_blend(BLEND_ALPHA),
         )?;
 
         let tgt = swapchain
@@ -223,17 +233,18 @@ impl Skybox {
             0..4,
             0..1,
             vec![],
-            &Default::default(),
+            Scissor::new([0, 0], tgt.extent_2d()),
         )?;
 
         let mut cmd_buffer = app
-            .gfx
-            .create_gfx_command_buffer(CommandBufferUsage::OneTimeSubmit)?;
+            .gfx_extras
+            .gfx_pool
+            .create_command_buffer(CommandBufferUsage::OneTimeSubmit)?;
         cmd_buffer.begin_rendering(tgt, WGfxClearMode::Clear([0.0, 0.0, 0.0, 0.0]))?;
         cmd_buffer.run_ref(&pass)?;
         cmd_buffer.end_rendering()?;
 
-        futures.execute(cmd_buffer.queue.clone(), cmd_buffer.build()?)?;
+        futures.execute(cmd_buffer.build()?)?;
 
         self.grid = Some(swapchain);
         Ok(())

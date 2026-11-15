@@ -1,12 +1,18 @@
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use glam::DVec2;
 use slotmap::{DenseSlotMap, new_key_type};
-use smithay::utils::{Logical, Size};
+use smithay::utils::{Logical, Serial, Size};
 use smithay::wayland::shell::xdg::ToplevelSurface;
 use wayvr_ipc::packet_server;
 
 use crate::backend::wayvr::process;
+
+#[derive(Debug, Clone, Copy)]
+pub struct PendingConfigure {
+    pub size: Size<i32, Logical>,
+    pub serial: Serial,
+}
 
 #[derive(Debug)]
 pub struct Window {
@@ -18,8 +24,12 @@ pub struct Window {
     pub visible: bool,
     pub toplevel: Rc<ToplevelSurface>,
     pub process: process::ProcessHandle,
+    pub app_id: Option<Arc<str>>,
+    pub parent: Option<WindowHandle>,
+    pub name: Option<Arc<str>>,
+    pub restore_on_spawn: bool,
 
-    pub pending_configure_size: Option<Size<i32, Logical>>,
+    pub pending_configure: Option<PendingConfigure>,
 }
 
 impl Window {
@@ -29,6 +39,10 @@ impl Window {
         bounds: Size<i32, Logical>,
         min_size: Size<i32, Logical>,
         max_size: Size<i32, Logical>,
+        app_id: Option<Arc<str>>,
+        parent: Option<WindowHandle>,
+        name: Option<Arc<str>>,
+        restore_on_spawn: bool,
     ) -> Self {
         Self {
             bounds,
@@ -39,7 +53,11 @@ impl Window {
             visible: true,
             toplevel,
             process,
-            pending_configure_size: None,
+            app_id,
+            parent,
+            name,
+            restore_on_spawn,
+            pending_configure: None,
         }
     }
 
@@ -68,7 +86,10 @@ impl Window {
     fn send_size_configure(&mut self, size: Size<i32, Logical>, bounds: Size<i32, Logical>) {
         let clamped_size = self.clamp_configure_size(size, bounds);
 
-        if self.pending_configure_size == Some(clamped_size) {
+        if self
+            .pending_configure
+            .is_some_and(|pending| pending.size == clamped_size)
+        {
             return;
         }
 
@@ -77,10 +98,13 @@ impl Window {
             state.size = Some(clamped_size);
         });
 
-        self.toplevel.send_configure();
+        let serial = self.toplevel.send_configure();
 
         self.bounds = bounds;
-        self.pending_configure_size = Some(clamped_size);
+        self.pending_configure = Some(PendingConfigure {
+            size: clamped_size,
+            serial,
+        });
     }
 
     pub fn checked_configure_size(&mut self, size: Size<i32, Logical>) {
@@ -91,7 +115,11 @@ impl Window {
         self.send_size_configure(size, bounds);
     }
 
-    pub fn remember_committed_size(&mut self, size: Size<i32, Logical>) -> bool {
+    pub fn remember_committed_size(
+        &mut self,
+        size: Size<i32, Logical>,
+        configure_serial: Option<Serial>,
+    ) -> bool {
         let size_x = size.w.max(1) as u32;
         let size_y = size.h.max(1) as u32;
 
@@ -100,7 +128,12 @@ impl Window {
         self.size_x = size_x;
         self.size_y = size_y;
 
-        self.pending_configure_size = None;
+        if self
+            .pending_configure
+            .is_some_and(|pending| Some(pending.serial) == configure_serial)
+        {
+            self.pending_configure = None;
+        }
 
         changed
     }
@@ -127,6 +160,10 @@ pub struct CreateWindowParams {
     pub max_size: Size<i32, Logical>,
     pub size_x: u32,
     pub size_y: u32,
+    pub app_id: Option<Arc<str>>,
+    pub parent: Option<WindowHandle>,
+    pub name: Option<Arc<str>>,
+    pub restore_on_spawn: bool,
 }
 
 impl WindowManager {
@@ -154,8 +191,12 @@ impl WindowManager {
             par.bounds,
             par.min_size,
             par.max_size,
+            par.app_id,
+            par.parent,
+            par.name,
+            par.restore_on_spawn,
         );
-        window.remember_committed_size(Size::new(par.size_x as i32, par.size_y as i32));
+        window.remember_committed_size(Size::new(par.size_x as i32, par.size_y as i32), None);
         self.windows.insert(window)
     }
 
@@ -170,12 +211,14 @@ new_key_type! {
 
 impl WindowHandle {
     pub fn from_packet(handle: packet_server::WvrWindowHandle) -> Self {
-        Self::from(slotmap::KeyData::from_ffi(handle.user))
+        Self::from(slotmap::KeyData::from_ffi(handle.0))
     }
 
     pub fn as_packet(self) -> packet_server::WvrWindowHandle {
-        packet_server::WvrWindowHandle {
-            user: self.0.as_ffi(),
-        }
+        packet_server::WvrWindowHandle(self.0.as_ffi())
+    }
+
+    pub fn transient_name(self) -> Arc<str> {
+        format!("wayvr/volatile/{}", self.as_packet().0).into()
     }
 }

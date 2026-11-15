@@ -9,19 +9,25 @@ use glam::{Affine3A, Vec3};
 use input::OpenXrInputSource;
 use openxr as xr;
 use skybox::{Skybox, create_skybox};
-use vulkano::{Handle, VulkanObject};
 use wgui::i18n::Translation;
 use wlx_common::{
     dash_interface::InterfaceFeats,
     overlays::{StereoMode, ToastTopic},
 };
 
+use crate::backend::task::SystemTask;
+use crate::system::SystemTaskManager;
 use crate::{
     Args, FRAME_COUNTER, RUNNING, XrBackend,
     backend::{
         BackendError, RunParams,
         input::interact,
-        openxr::{helpers::try_apply_chroma_key, lines::LinePool, overlay::OpenXrOverlayData},
+        openxr::{
+            helpers::{ExtraExts, try_apply_chroma_key},
+            lines::LinePool,
+            overlay::OpenXrOverlayData,
+            swapchain::SwapchainRetirementQueue,
+        },
         task::{OpenXrTask, OverlayTask, TaskType},
     },
     config::{save_settings, save_state},
@@ -53,12 +59,25 @@ struct XrState {
     fps: f32,
     stage: Arc<xr::Space>,
     view: Arc<xr::Space>,
+    extra_exts: ExtraExts,
+}
+
+/// XR runtime using our vk device/queue can have submissions in flight after last xrEndFrame/xrReleaseSwapchainImage
+/// This guard is dropped first, draining shared device before swapchain/session teardown begins
+struct OpenXrGpuIdleGuard(Arc<wgui::gfx::WGfx>);
+
+impl Drop for OpenXrGpuIdleGuard {
+    fn drop(&mut self) {
+        if let Err(e) = self.0.wait_idle() {
+            log::error!("Failed waiting for Vulkan device idle during OpenXR shutdown: {e:#}");
+        }
+    }
 }
 
 #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
 pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
-    let (xr_instance, system) = match helpers::init_xr() {
-        Ok((xr_instance, system)) => (xr_instance, system),
+    let (xr_instance, system, extra_exts) = match helpers::init_xr() {
+        Ok((xr_instance, system, extra_exts)) => (xr_instance, system, extra_exts),
         Err(e) => {
             if !args.wait {
                 log::warn!("Will not use OpenXR: {e}");
@@ -68,10 +87,7 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
     };
 
     let feats = InterfaceFeats {
-        passthru: xr_instance
-            .exts()
-            .fb_composition_layer_alpha_blend
-            .is_some(),
+        passthru: extra_exts.mndx_composition_layer_alpha_blend_system_ui,
         ..InterfaceFeats::default_for_backend(XrBackend::OpenXR)
     };
 
@@ -83,6 +99,7 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
     app.session.no_autostart = args.no_autostart;
 
     let modes = xr_instance.enumerate_environment_blend_modes(system, VIEW_TYPE)?;
+    log::debug!("Env blend modes: {modes:?}");
 
     if args.show {
         app.session.config.tutorial_graduated = true;
@@ -92,7 +109,6 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
         );
     }
 
-    let mut overlays = OverlayWindowManager::<OpenXrOverlayData>::new(&mut app, args.headless)?;
     let mut lines = LinePool::new(&app)?;
     let mut current_lines = Vec::with_capacity(2);
 
@@ -112,11 +128,11 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
             &xr_instance,
             system,
             &xr::vulkan::SessionCreateInfo {
-                instance: app.gfx.instance.handle().as_raw() as _,
-                physical_device: app.gfx.device.physical_device().handle().as_raw() as _,
-                device: app.gfx.device.handle().as_raw() as _,
-                queue_family_index: app.gfx.queue_gfx.queue_family_index(),
-                queue_index: 0,
+                instance: app.gfx.raw_instance_handle() as _,
+                physical_device: app.gfx.raw_physical_device_handle() as _,
+                device: app.gfx.raw_device_handle() as _,
+                queue_family_index: app.gfx.graphics_queue_family_index(),
+                queue_index: app.gfx.graphics_queue_index(),
             },
         )?;
         xr::Session::from_raw(xr_instance.clone(), raw_session, Box::new(()))
@@ -134,6 +150,7 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
         fps: 30.0,
         stage: Arc::new(stage),
         view: Arc::new(view),
+        extra_exts,
     };
 
     let mut skybox: Option<Skybox> = None;
@@ -142,8 +159,6 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
         lines.allocate(&xr_state, &app)?,
         lines.allocate(&xr_state, &app)?,
     ];
-
-    let watch_id = overlays.lookup(WATCH_NAME).unwrap(); // want panic
 
     let mut input_source = input::OpenXrInputSource::new(&xr_state)?;
 
@@ -158,6 +173,26 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
     let mut main_session_visible = false;
     let mut environment_blend_mode = modes[0];
     let mut last_frame_time = Instant::now();
+    let mut retired_swapchains = SwapchainRetirementQueue::new(app.gfx_extras.gfx_pool.clone());
+
+    // declared here so rust drops this before all long-lived XR objects
+    let _gpu_idle_before_xr_drop = OpenXrGpuIdleGuard(app.gfx.clone());
+
+    // overlays are dropped first on shutdown
+    let mut overlays = OverlayWindowManager::<OpenXrOverlayData>::new(&mut app, args.headless)?;
+    let watch_id = overlays.lookup(WATCH_NAME).unwrap(); // want panic
+
+    if !args.show {
+        Toast::new(
+            ToastTopic::Priority,
+            Some(Translation::from_translation_key(
+                "TOAST.WAYVR_RUNNING_TITLE",
+            )),
+            Translation::from_translation_key("TOAST.WAYVR_RUNNING_TEXT"),
+        )
+        .with_timeout(5.0)
+        .submit(&mut app);
+    }
 
     'main_loop: loop {
         let now = Instant::now();
@@ -192,6 +227,7 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                                 &xr_state,
                                 &modes,
                                 &mut skybox,
+                                &mut retired_swapchains,
                                 &mut environment_blend_mode,
                                 main_session_visible,
                             );
@@ -219,6 +255,7 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                         &xr_state,
                         &modes,
                         &mut skybox,
+                        &mut retired_swapchains,
                         &mut environment_blend_mode,
                         main_session_visible,
                     );
@@ -240,6 +277,9 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
             log::trace!("session not running: continue");
             continue 'main_loop;
         }
+
+        // poll only, never wait for GPU
+        retired_swapchains.collect();
 
         log::trace!("xrWaitFrame");
         let xr_frame_state = frame_wait.wait()?;
@@ -283,23 +323,23 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
             blocker.update(&mut app);
         }
 
-        if app
-            .input_state
-            .pointers
-            .iter()
-            .any(|p| p.now.show_hide && !p.before.show_hide)
-        {
+        if app.input_state.just_pressed(|s| s.show_hide) {
             overlays.show_hide(&mut app);
         }
 
-        if app
-            .input_state
-            .pointers
-            .iter()
-            .any(|p| p.now.toggle_dashboard && !p.before.toggle_dashboard)
-        {
+        if app.input_state.just_pressed(|s| s.toggle_dashboard) {
             app.tasks
                 .enqueue(TaskType::Overlay(OverlayTask::ToggleDashboard));
+        }
+
+        if app.input_state.just_pressed(|s| s.volume_up) {
+            app.tasks
+                .enqueue(TaskType::System(SystemTask::ChangeVolume(true)));
+        }
+
+        if app.input_state.just_pressed(|s| s.volume_down) {
+            app.tasks
+                .enqueue(TaskType::System(SystemTask::ChangeVolume(false)));
         }
 
         playspace_mover.update(&mut overlays, &mut app);
@@ -320,7 +360,7 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
         )?;
 
         let ipd = helpers::ipd_from_views(&views);
-        if (app.input_state.ipd - ipd).abs() > 0.05 {
+        if (app.input_state.ipd - ipd).abs() > 0.5 {
             log::info!("IPD changed: {} -> {}", app.input_state.ipd, ipd);
             app.input_state.ipd = ipd;
             Toast::new(
@@ -331,7 +371,7 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
             .submit(&mut app);
         }
 
-        overlays.values_mut().for_each(|o| o.config.tick(&mut app));
+        overlays.tick(&mut app);
 
         current_lines.clear();
 
@@ -406,11 +446,17 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                 log::trace!("{}: render new frame", o.config.name);
                 let meta = o.config.backend.frame_meta().unwrap(); // want panic
                 let stereo = !matches!(meta.stereo, StereoMode::None);
-                let wsi = o.ensure_swapchain_acquire(&app, &xr_state, meta.extent, stereo)?;
+                let wsi = o.ensure_swapchain_acquire(
+                    &app,
+                    &xr_state,
+                    &mut retired_swapchains,
+                    meta.extent,
+                    stereo,
+                )?;
                 let tgt = RenderTarget { views: wsi.views };
-                let mut rdr = RenderResources::new(app.gfx.clone(), tgt, &meta)?;
+                let mut rdr = RenderResources::new(&app.gfx_extras.gfx_pool, tgt, &meta)?;
                 o.render(&mut app, &mut rdr)?;
-                futures.execute_results(rdr.end()?)?;
+                futures.add(rdr.end()?);
             } else if o.data.swapchain.is_none() {
                 log::trace!("{}: not showing due to missing swapchain", o.config.name);
                 continue;
@@ -489,6 +535,7 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                 TaskType::Input(task) => {
                     app.input_state.handle_task(task);
                 }
+                TaskType::System(task) => SystemTaskManager::handle_task(task)?,
                 TaskType::Overlay(task) => {
                     overlays.handle_task(&mut app, task)?;
                 }
@@ -502,6 +549,7 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                             &xr_state,
                             &modes,
                             &mut skybox,
+                            &mut retired_swapchains,
                             &mut environment_blend_mode,
                             main_session_visible,
                         );
@@ -512,10 +560,14 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
             }
         }
 
-        while let Some(o) = overlays.pop_dropped() {
+        while let Some(mut o) = overlays.pop_dropped() {
+            if let Some(swapchain) = o.data.swapchain.take() {
+                retired_swapchains.retire(swapchain);
+            }
             delete_queue.push((o, cur_frame + 5));
         }
 
+        retired_swapchains.collect();
         delete_queue.retain(|(_, frame)| *frame > cur_frame);
 
         //FIXME: Temporary workaround for Monado bug
@@ -542,6 +594,8 @@ pub fn openxr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
         app.session.config_dirty = false;
     }
 
+    drop(overlays);
+
     Ok(())
 }
 
@@ -559,6 +613,7 @@ fn reconfigure_environment_blend(
     xr_state: &XrState,
     modes: &[xr::EnvironmentBlendMode],
     skybox: &mut Option<Skybox>,
+    retired_swapchains: &mut SwapchainRetirementQueue,
     environment_blend_mode: &mut xr::EnvironmentBlendMode,
     main_session_visible: bool,
 ) {
@@ -579,18 +634,21 @@ fn reconfigure_environment_blend(
         && !main_session_visible;
 
     if want_skybox {
-        if let Some(curr_skybox) = skybox.as_ref() {
-            if curr_skybox.needs_recreate(app) {
-                *skybox = None;
-                log::debug!("Allocating skybox.");
-                *skybox = create_skybox(xr_state, app);
+        if skybox
+            .as_ref()
+            .is_some_and(|curr_skybox| curr_skybox.needs_recreate(app))
+        {
+            if let Some(old_skybox) = skybox.take() {
+                old_skybox.retire(retired_swapchains);
             }
-        } else {
+            log::debug!("Allocating skybox.");
+            *skybox = create_skybox(xr_state, app);
+        } else if skybox.is_none() {
             log::debug!("Allocating skybox.");
             *skybox = create_skybox(xr_state, app);
         }
-    } else {
+    } else if let Some(old_skybox) = skybox.take() {
         log::debug!("Destroying skybox.");
-        *skybox = None;
+        old_skybox.retire(retired_swapchains);
     }
 }

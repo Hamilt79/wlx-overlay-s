@@ -19,8 +19,15 @@ pub(crate) use next_chain_insert;
 
 use crate::state::AppState;
 
-pub(super) fn init_xr() -> Result<(xr::Instance, xr::SystemId), anyhow::Error> {
+#[derive(Default)]
+pub(super) struct ExtraExts {
+    pub mndx_composition_layer_alpha_blend_system_ui: bool,
+    pub ext_eye_gaze_interaction: bool,
+}
+
+pub(super) fn init_xr() -> Result<(xr::Instance, xr::SystemId, ExtraExts), anyhow::Error> {
     let entry = xr::Entry::linked();
+    let mut extra_exts = ExtraExts::default();
 
     let Ok(available_extensions) = entry.enumerate_extensions() else {
         bail!("Failed to enumerate OpenXR extensions.");
@@ -43,11 +50,6 @@ pub(super) fn init_xr() -> Result<(xr::Instance, xr::SystemId), anyhow::Error> {
     } else {
         log::warn!("Missing EXT_dpad_binding extension.");
     }
-    if available_extensions.fb_composition_layer_alpha_blend {
-        enabled_extensions.fb_composition_layer_alpha_blend = true;
-    } else {
-        log::warn!("Missing XR_FB_composition_layer_alpha_blend extension.");
-    }
 
     if available_extensions.ext_samsung_odyssey_controller {
         enabled_extensions.ext_samsung_odyssey_controller = true;
@@ -66,6 +68,7 @@ pub(super) fn init_xr() -> Result<(xr::Instance, xr::SystemId), anyhow::Error> {
     }
     if available_extensions.ext_eye_gaze_interaction {
         enabled_extensions.ext_eye_gaze_interaction = true;
+        extra_exts.ext_eye_gaze_interaction = true;
     } else {
         log::warn!("Missing EXT_eye_gaze_interaction extension.");
     }
@@ -83,6 +86,14 @@ pub(super) fn init_xr() -> Result<(xr::Instance, xr::SystemId), anyhow::Error> {
         enabled_extensions.khr_composition_layer_color_scale_bias = true;
     } else {
         log::warn!("Missing XR_KHR_composition_layer_color_scale_bias extension.");
+    }
+
+    let xr_extension = b"XR_MNDX_composition_layer_alpha_blend_system_ui\0".to_vec();
+    if available_extensions.other.contains(&xr_extension) {
+        enabled_extensions.other.push(xr_extension);
+        extra_exts.mndx_composition_layer_alpha_blend_system_ui = true;
+    } else {
+        log::warn!("Missing XR_MNDX_composition_layer_alpha_blend_system_ui extension.");
     }
 
     let xr_extension = b"XR_MNDX_system_buttons\0".to_vec();
@@ -131,6 +142,22 @@ pub(super) fn init_xr() -> Result<(xr::Instance, xr::SystemId), anyhow::Error> {
         instance_props.runtime_version
     );
 
+    let available_extensions = available_extensions
+        .names()
+        .into_iter()
+        .filter_map(|name| {
+            Some(
+                CStr::from_bytes_with_nul(name)
+                    .ok()?
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    log::debug!("Available OpenXR extensions:\n{available_extensions}");
+
     let enabled_extensions = enabled_extensions
         .names()
         .into_iter()
@@ -145,7 +172,7 @@ pub(super) fn init_xr() -> Result<(xr::Instance, xr::SystemId), anyhow::Error> {
         .collect::<Vec<_>>()
         .join("\n");
 
-    log::info!("OpenXR extensions:\n{enabled_extensions}");
+    log::debug!("Enabled OpenXR extensions:\n{enabled_extensions}");
 
     let Ok(system) = xr_instance.system(xr::FormFactor::HEAD_MOUNTED_DISPLAY) else {
         bail!("Failed to access OpenXR HMD system.");
@@ -167,7 +194,7 @@ pub(super) fn init_xr() -> Result<(xr::Instance, xr::SystemId), anyhow::Error> {
         );
     }
 
-    Ok((xr_instance, system))
+    Ok((xr_instance, system, extra_exts))
 }
 
 pub(super) unsafe fn create_overlay_session(

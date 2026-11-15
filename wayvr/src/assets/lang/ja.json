@@ -42,7 +42,6 @@
 		"LOCK_INTERACTION": "インタラクションをロック",
 		"MOVE_PRESS_AND_DRAG": "移動（押しながらドラッグ）",
 		"OPACITY": "不透明度",
-		"POS_FLOATING": "フローティング：独立して移動し、表示時に中心位置がリセットされる。",
 		"POS_HAND_L": "左手に追従",
 		"POS_HAND_R": "右手に従う",
 		"POS_HMD": "HMDに従う",
@@ -50,7 +49,8 @@
 		"POSITIONING": "配置",
 		"RESIZE_PRESS_AND_DRAG": "リサイズ (押し込みながらドラッグ)",
 		"RESIZE_CORNER": "ドラッグしてリサイズ",
-		"POS_ANCHORED": "セット追従：セットと一緒に移動。デフォルト。"
+		"POS_ANCHORED": "セット追従：セットと一緒に移動。デフォルト。",
+		"POS_FLOATING": "フローティング：独立して移動し、アンカーと共に保存される。"
 	},
 	"DEFINITIONS": {
 		"ANCHORED": "セット追従",
@@ -108,7 +108,8 @@
 		"TOGGLE_CAPTURE": "デスクトップに操作を戻す",
 		"FOCUS_MODE": "フォーカスモード (Superキーを長押し)",
 		"CLOSE": "フォーカス中のアプリを閉じる",
-		"MOUSE": "実マウスのクリックとスクロールもVRポインターに反映される"
+		"MOUSE": "実マウスのクリックとスクロールもVRポインターに反映される",
+		"KEYBOARD": "キーボードの切り替え"
 	},
 	"GRAB": {
 		"ADJUST_DISTANCE": "距離を調整",
@@ -142,7 +143,11 @@
 		"NO_SET_SELECTED": "セットが選択されていません。",
 		"ONE_CONTROLLER_ON_FLOOR": "コントローラーを片方、床に置いてください！",
 		"NO_KEYMAPS_CONFIGURED": "キーボードレイアウトが設定されていない",
-		"NO_KEYMAPS_CONFIGURED_HELP": "キーボードレイアウトの設定方法は wayvr.org を確認してね！"
+		"NO_KEYMAPS_CONFIGURED_HELP": "キーボードレイアウトの設定方法は wayvr.org を確認してね！",
+		"STEAMVR_DASH_TITLE": "SteamVRダッシュボード展開中",
+		"STEAMVR_DASH_TEXT": "WayVRを使用するには、SteamVRダッシュボードを閉じてください。",
+		"WAYVR_RUNNING_TITLE": "WayVR 実行中！",
+		"WAYVR_RUNNING_TEXT": "手首のウォッチを確認するか、表示・非表示のバインドを使用して開始してください！"
 	},
 	"WATCH": {
 		"ADD_NEW_SET": "新しいセットを追加",

@@ -3,17 +3,18 @@ use std::{mem, ops::RangeInclusive, rc::Rc, sync::Arc};
 use glam::{Affine2, Affine3A, Quat, Vec3, vec2, vec3};
 use slotmap::Key;
 use smithay::{
-    desktop::PopupManager,
-    input::pointer::CursorImageStatus,
-    reexports::wayland_server::Resource,
-    utils::{Logical, Size},
-    wayland::{
-        compositor::with_states,
-        shell::xdg::{XdgPopupSurfaceData, XdgToplevelSurfaceData},
+    desktop::{PopupKind, PopupManager},
+    input::pointer::{CursorImageStatus, CursorImageSurfaceData},
+    reexports::wayland_server::{
+        Resource,
+        protocol::{wl_output, wl_surface::WlSurface},
     },
-};
-use vulkano::{
-    buffer::BufferUsage, image::view::ImageView, pipeline::graphics::color_blend::AttachmentBlend,
+    utils::{IsAlive, Logical, Size},
+    wayland::{
+        compositor::{SurfaceAttributes, with_states},
+        shell::xdg::{SurfaceCachedState, XdgToplevelSurfaceData},
+        viewporter::ViewportCachedState,
+    },
 };
 use wayvr_ipc::packet_client::PositionMode;
 use wgui::{
@@ -21,8 +22,10 @@ use wgui::{
     components::button::ComponentButton,
     event::{CallbackDataCommon, EventCallback},
     gfx::{
+        AttachmentBlend, BlendFactor, BlendOp, BufferUsage, ImageView, Scissor, Vert2Uv,
         cmd::WGfxClearMode,
         pipeline::{WGfxPipeline, WPipelineCreateInfo},
+        upload_quad_vertices_uv,
     },
     i18n::Translation,
     parser::Fetchable,
@@ -50,21 +53,20 @@ use crate::{
         },
     },
     config::none_if_0,
-    graphics::{ExtentExt, Vert2Uv, upload_quad_vertices},
     gui::panel::{
         GuiPanel, NewGuiPanelParams, OnCustomAttribFunc,
         button::{BUTTON_EVENT_SUFFIX, BUTTON_EVENTS},
     },
-    overlays::screen::capture::ScreenPipeline,
+    overlays::screen::capture::{CursorSurface, ScreenPipeline},
     state::{self, AppState},
     subsystem::{hid::WheelDelta, input::InputFocus},
     windowing::{
-        OverlayID, OverlaySelector,
+        BAR_SIZE, BORDER_SIZE, OverlayID, OverlaySelector,
         backend::{
             FrameMeta, OverlayBackend, OverlayEventData, RenderResources, ShouldRender,
             ui_transform,
         },
-        overlay_scale_from_extent,
+        client_size_from_overlay_size, overlay_scale_from_extent, overlay_size_from_client_size,
         window::{OverlayCategory, OverlayWindowConfig},
     },
 };
@@ -72,15 +74,94 @@ use crate::{
 #[derive(Clone)]
 pub enum WvrCommand {
     ReloadTitle,
+    SetIcon(Arc<str>),
     CloseWindow,
     KillProcess(KillSignal),
 }
 
-const BORDER_SIZE: u32 = 5;
-const BAR_SIZE: u32 = 48;
+fn cursor_surface(surface: &WlSurface) -> Option<CursorSurface> {
+    with_states(surface, |states| {
+        let image = SurfaceBufWithImage::get_from_surface(states)?;
+        let extent = image.image.extent_2d();
+
+        let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+        let attrs = attributes.current();
+        let scale = attrs.buffer_scale.max(1) as f32;
+        let transform = match attrs.buffer_transform {
+            wl_output::Transform::_90 => Transform::Rotated90,
+            wl_output::Transform::_180 => Transform::Rotated180,
+            wl_output::Transform::_270 => Transform::Rotated270,
+            wl_output::Transform::Flipped => Transform::Flipped,
+            wl_output::Transform::Flipped90 => Transform::Flipped90,
+            wl_output::Transform::Flipped180 => Transform::Flipped180,
+            wl_output::Transform::Flipped270 => Transform::Flipped270,
+            _ => Transform::Normal,
+        };
+        drop(attributes);
+
+        let (width, height) = if matches!(
+            transform,
+            Transform::Rotated90
+                | Transform::Rotated270
+                | Transform::Flipped90
+                | Transform::Flipped270
+        ) {
+            (extent[1] as f32 / scale, extent[0] as f32 / scale)
+        } else {
+            (extent[0] as f32 / scale, extent[1] as f32 / scale)
+        };
+
+        let mut viewports = states.cached_state.get::<ViewportCachedState>();
+        let viewport = *viewports.current();
+        drop(viewports);
+        let (source_uv, source_size) = if let Some(source) = viewport.src {
+            (
+                [
+                    (source.loc.x as f32 / width).clamp(0.0, 1.0),
+                    (source.loc.y as f32 / height).clamp(0.0, 1.0),
+                    ((source.loc.x + source.size.w) as f32 / width).clamp(0.0, 1.0),
+                    ((source.loc.y + source.size.h) as f32 / height).clamp(0.0, 1.0),
+                ],
+                [source.size.w as f32, source.size.h as f32],
+            )
+        } else {
+            ([0.0, 0.0, 1.0, 1.0], [width, height])
+        };
+        let size = viewport
+            .size()
+            .map_or(source_size, |size| [size.w as f32, size.h as f32]);
+        let hotspot = states
+            .data_map
+            .get::<CursorImageSurfaceData>()?
+            .lock()
+            .ok()?
+            .hotspot;
+
+        Some(CursorSurface {
+            image: image.image,
+            source_size,
+            size,
+            hotspot: [hotspot.x as f32, hotspot.y as f32],
+            source_uv,
+            transform,
+        })
+    })
+}
+
+const BLEND_WAYLAND_ALPHA: AttachmentBlend = AttachmentBlend {
+    src_color_blend_factor: BlendFactor::One,
+    dst_color_blend_factor: BlendFactor::OneMinusSrcAlpha,
+    color_blend_op: BlendOp::Add,
+    src_alpha_blend_factor: BlendFactor::One,
+    dst_alpha_blend_factor: BlendFactor::OneMinusSrcAlpha,
+    alpha_blend_op: BlendOp::Add,
+};
 
 pub fn create_wl_window_overlay(
     name: Arc<str>,
+    title: Arc<str>,
+    persistent: bool,
+    restore_on_spawn: bool,
     app: &mut AppState,
     window: wayvr::window::WindowHandle,
     icon: Arc<str>,
@@ -102,7 +183,10 @@ pub fn create_wl_window_overlay(
         .is_some_and(Window::resizable);
 
     Ok(OverlayWindowConfig {
-        name: name.clone(),
+        name,
+        title: Some(title.clone()),
+        persistent,
+        restore_on_spawn,
         default_state: OverlayWindowState {
             grabbable: true,
             interactable: true,
@@ -124,7 +208,7 @@ pub fn create_wl_window_overlay(
         category: OverlayCategory::WayVR,
         show_on_spawn: true,
         ..OverlayWindowConfig::from_backend(Box::new(WvrWindowBackend::new(
-            name,
+            title,
             app,
             window,
             icon,
@@ -135,10 +219,11 @@ pub fn create_wl_window_overlay(
 }
 
 pub struct WvrWindowBackend {
-    name: Arc<str>,
+    title: Arc<str>,
     icon: Arc<str>,
     pipeline: Option<ScreenPipeline>,
-    subsurface_pipeline: Arc<WGfxPipeline<Vert2Uv>>,
+    subsurface_pipeline_opaque: Arc<WGfxPipeline<Vert2Uv>>,
+    subsurface_pipeline_alpha: Arc<WGfxPipeline<Vert2Uv>>,
     popup_outside_button: Option<wayvr::MouseIndex>,
     interaction_transform: Option<Affine2>,
     window: WindowHandle,
@@ -148,12 +233,15 @@ pub struct WvrWindowBackend {
     just_resumed: bool,
     meta: Option<FrameMeta>,
     mouse: Option<MouseMeta>,
+    cursor_revision: Option<CursorSurface>,
+    cursor_status: CursorImageStatus,
     stereo: Option<StereoMode>,
     stereo_full_frame: bool,
     stereo_adjust_mouse: bool,
     cur_image: Option<Arc<ImageView>>,
     panel: GuiPanel<WindowHandle>,
     inner_extent: [u32; 2],
+    window_size: Option<[u32; 2]>,
     mouse_transform: Affine2,
     uv_range: RangeInclusive<f32>,
     panel_hovered: bool,
@@ -162,21 +250,28 @@ pub struct WvrWindowBackend {
     scale: (f32, f32),
     resizable: bool,
     had_focus: bool,
+    server_side_decorations: bool,
+    source_has_alpha: bool,
 }
 
 impl WvrWindowBackend {
     fn new(
-        name: Arc<str>,
+        title: Arc<str>,
         app: &mut AppState,
         window: wayvr::window::WindowHandle,
         icon: Arc<str>,
         scale: (f32, f32),
         resizable: bool,
     ) -> anyhow::Result<Self> {
-        let subsurface_pipeline = app.gfx.create_pipeline(
+        let subsurface_pipeline_opaque = app.gfx.create_pipeline(
             app.gfx_extras.shaders.get("vert_quad").unwrap(), // want panic
-            app.gfx_extras.shaders.get("frag_simple").unwrap(), // want panic
-            WPipelineCreateInfo::new(app.gfx.surface_format).use_blend(AttachmentBlend::alpha()),
+            app.gfx_extras.shaders.get("frag_screen").unwrap(), // want panic
+            WPipelineCreateInfo::new(app.gfx.surface_format()).use_blend(BLEND_WAYLAND_ALPHA),
+        )?;
+        let subsurface_pipeline_alpha = app.gfx.create_pipeline(
+            app.gfx_extras.shaders.get("vert_quad").unwrap(), // want panic
+            app.gfx_extras.shaders.get("frag_wayland").unwrap(), // want panic
+            WPipelineCreateInfo::new(app.gfx.surface_format()).use_blend(BLEND_WAYLAND_ALPHA),
         )?;
 
         let on_custom_attrib: OnCustomAttribFunc =
@@ -228,7 +323,7 @@ impl WvrWindowBackend {
             NewGuiPanelParams {
                 resize_to_parent: true,
                 on_custom_attrib: Some(on_custom_attrib),
-                extra_vars: [("title".into(), name.as_ref().into())].into(),
+                extra_vars: [("title".into(), title.as_ref().into())].into(),
                 ..Default::default()
             },
         )?;
@@ -236,19 +331,22 @@ impl WvrWindowBackend {
         panel.update_layout(app)?;
 
         Ok(Self {
-            name,
+            title,
             icon,
             pipeline: None,
             window,
             popups: Default::default(),
             surfaces: Default::default(),
             hit_context: None,
-            subsurface_pipeline,
+            subsurface_pipeline_opaque,
+            subsurface_pipeline_alpha,
             popup_outside_button: None,
             interaction_transform: None,
             just_resumed: false,
             meta: None,
             mouse: None,
+            cursor_revision: None,
+            cursor_status: CursorImageStatus::default_named(),
             stereo: app
                 .feats
                 .xr_backend
@@ -258,6 +356,7 @@ impl WvrWindowBackend {
             stereo_adjust_mouse: false,
             cur_image: None,
             inner_extent: [0, 0],
+            window_size: None,
             panel,
             mouse_transform: Affine2::ZERO,
             uv_range: 0.0..=1.0,
@@ -267,7 +366,25 @@ impl WvrWindowBackend {
             scale,
             resizable,
             had_focus: false,
+            server_side_decorations: true,
+            source_has_alpha: false,
         })
+    }
+
+    const fn content_offset(&self) -> [f32; 2] {
+        if self.server_side_decorations {
+            [BORDER_SIZE as f32, (BAR_SIZE + BORDER_SIZE) as f32]
+        } else {
+            [0.0, 0.0]
+        }
+    }
+
+    const fn panel_height(&self) -> u32 {
+        if self.server_side_decorations {
+            BORDER_SIZE * 2 + BAR_SIZE
+        } else {
+            0
+        }
     }
 
     fn apply_extent(&mut self, app: &mut AppState, meta: &FrameMeta) -> anyhow::Result<()> {
@@ -310,15 +427,20 @@ impl WvrWindowBackend {
 
         self.interaction_transform = Some(ui_transform(meta.extent));
 
-        let mut scale = vec2(
-            ((meta.extent[0] + BORDER_SIZE * 2) as f32) / meta.extent[0] as f32,
-            ((meta.extent[1] + BORDER_SIZE * 2 + BAR_SIZE) as f32) / meta.extent[1] as f32,
-        );
-
-        let mut translation = vec2(
-            -(BORDER_SIZE as f32) / meta.extent[0] as f32,
-            -((BORDER_SIZE + BAR_SIZE) as f32) / meta.extent[1] as f32,
-        );
+        let (mut scale, mut translation) = if self.server_side_decorations {
+            (
+                vec2(
+                    ((meta.extent[0] + BORDER_SIZE * 2) as f32) / meta.extent[0] as f32,
+                    ((meta.extent[1] + BORDER_SIZE * 2 + BAR_SIZE) as f32) / meta.extent[1] as f32,
+                ),
+                vec2(
+                    -(BORDER_SIZE as f32) / meta.extent[0] as f32,
+                    -((BORDER_SIZE + BAR_SIZE) as f32) / meta.extent[1] as f32,
+                ),
+            )
+        } else {
+            (vec2(1.0, 1.0), vec2(0.0, 0.0))
+        };
 
         if self.stereo_adjust_mouse
             && let Some(stereo) = self.stereo
@@ -339,16 +461,19 @@ impl WvrWindowBackend {
         self.mouse_transform = Affine2::from_scale_angle_translation(scale, 0.0, translation);
         self.uv_range = translation[0]..=(1.0 - translation[0]);
 
-        self.panel.max_size = vec2(
-            (meta.extent[0]/*  + BORDER_SIZE * 2 (disabled for now) */) as _,
-            BAR_SIZE as _,
-        );
-        self.panel.update_layout(app)?;
+        if self.server_side_decorations {
+            self.panel.max_size = vec2(
+                (meta.extent[0]/*  + BORDER_SIZE * 2 (disabled for now) */) as _,
+                BAR_SIZE as _,
+            );
+            self.panel.update_layout(app)?;
+        }
 
         Ok(())
     }
 
     fn update_title(&mut self, new_title: Rc<str>) {
+        self.title = new_title.as_ref().into();
         let mut common = CallbackDataCommon {
             state: &self.panel.layout.state,
             alterables: &mut self.panel.layout.alterables,
@@ -427,32 +552,38 @@ impl WvrWindowBackend {
         let meta = self.meta.as_ref().unwrap();
         let extentf = [meta.extent[0] as f32, meta.extent[1] as f32];
 
-        let mut buf_vert = app
+        let buf_vert = app
             .gfx
             .empty_buffer(BufferUsage::TRANSFER_DST | BufferUsage::VERTEX_BUFFER, 4)?;
 
-        upload_quad_vertices(
-            &mut buf_vert,
+        upload_quad_vertices_uv(
+            &buf_vert,
             extentf[0],
             extentf[1],
             s.pos.x,
             s.pos.y,
             s.size.x,
             s.size.y,
+            s.source_uv,
         )?;
 
-        let set0 =
-            self.subsurface_pipeline
-                .uniform_sampler(0, s.image.clone(), app.gfx.texture_filter)?;
+        let pipeline = if s.has_alpha {
+            &self.subsurface_pipeline_alpha
+        } else {
+            &self.subsurface_pipeline_opaque
+        };
 
-        let pass = self.subsurface_pipeline.create_pass(
+        let set0 = pipeline.uniform_sampler(0, s.image.clone(), app.gfx.texture_filter())?;
+
+        let offset = self.content_offset();
+        let pass = pipeline.create_pass(
             extentf,
-            [BORDER_SIZE as _, (BAR_SIZE + BORDER_SIZE) as _],
+            offset,
             buf_vert,
             0..4,
             0..1,
             vec![set0],
-            &Default::default(),
+            Scissor::from_viewport(extentf, offset),
         )?;
 
         for buf in &mut rdr.cmd_bufs {
@@ -476,16 +607,26 @@ impl WvrWindowBackend {
         };
 
         let clamped = window.clamp_configure_size(committed, bounds);
+        let configure_serial = with_states(window.toplevel.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|data| {
+                    data.lock()
+                        .ok()
+                        .and_then(|data| data.last_acked.as_ref().map(|c| c.serial))
+                })
+        });
 
         if committed == clamped {
-            window.remember_committed_size(committed);
-        } else if window.pending_configure_size.is_none() {
+            window.remember_committed_size(committed, configure_serial);
+        } else if window.pending_configure.is_none() {
             log::warn!("Client committed invalid size {committed:?}; requesting {clamped:?}");
             window.request_size(clamped, bounds);
         } else {
             log::trace!(
                 "Client committed invalid size {committed:?}, but configure {:?} is already pending",
-                window.pending_configure_size,
+                window.pending_configure,
             );
         }
     }
@@ -515,29 +656,29 @@ impl OverlayBackend for WvrWindowBackend {
         else {
             log::debug!(
                 "{:?}: WayVR overlay without matching window entry",
-                self.name
+                self.title
             );
             return Ok(ShouldRender::Unable);
         };
+
+        let server_side_decorations = app.wvr_server.as_ref().is_none_or(|wvr| {
+            wvr.manager
+                .state
+                .has_server_side_decorations(toplevel.wl_surface())
+        });
+        let decoration_changed = self.server_side_decorations != server_side_decorations;
+        self.server_side_decorations = server_side_decorations;
 
         let surface_id = toplevel.wl_surface().id();
         let surfaces = collect_rendered_surface_tree(toplevel.wl_surface());
 
         let mut popup_roots = Vec::new();
-        let mut popups = Vec::new();
+        let mut popup_trees = Vec::new();
 
         for (popup, point) in PopupManager::popups_for_surface(toplevel.wl_surface()) {
-            let configured = with_states(popup.wl_surface(), |states| {
-                states
-                    .data_map
-                    .get::<XdgPopupSurfaceData>()
-                    .unwrap()
-                    .lock()
-                    .unwrap()
-                    .configured
-            });
-
-            if !configured {
+            if let PopupKind::Xdg(popup) = &popup
+                && popup.with_committed_state(|state| state.is_none())
+            {
                 continue;
             }
 
@@ -548,17 +689,21 @@ impl OverlayBackend for WvrWindowBackend {
                 surface_origin: vec2(popup_origin.x as f32, popup_origin.y as f32),
             });
 
-            popups.extend(collect_rendered_surface_tree_at(
+            popup_trees.push(collect_rendered_surface_tree_at(
                 popup.wl_surface(),
                 popup_origin,
                 true,
             ));
         }
 
+        let popups: Vec<RenderedSurface> = popup_trees.into_iter().rev().flatten().collect();
+
         let mut tree_dirty = false;
 
         if let Some(wvr_server) = app.wvr_server.as_mut() {
-            self.update_decor(wvr_server);
+            if self.server_side_decorations {
+                self.update_decor(wvr_server);
+            }
 
             let state = &mut wvr_server.manager.state;
             tree_dirty |= state.take_redraw_request(&surface_id);
@@ -573,20 +718,40 @@ impl OverlayBackend for WvrWindowBackend {
             }
         }
 
-        let should_render_panel = self.panel.should_render(app)?;
-        let force_render = tree_dirty || mem::take(&mut self.just_resumed);
+        let should_render_panel = if self.server_side_decorations {
+            self.panel.should_render(app)?
+        } else {
+            ShouldRender::Can
+        };
+        let just_resumed = mem::take(&mut self.just_resumed);
 
         let hit_surfaces = surfaces.clone();
         self.surfaces = surfaces;
 
-        let Some(surf) = with_states(toplevel.wl_surface(), SurfaceBufWithImage::get_from_surface)
+        let Some((surf, surface_size, source_uv, window_geometry)) =
+            with_states(toplevel.wl_surface(), |states| {
+                let surf = SurfaceBufWithImage::get_from_surface(states)?;
+                let surface_size = surf.logical_size(states);
+                let source_uv = surf.source_uv(states);
+                let mut xdg_state = states.cached_state.get::<SurfaceCachedState>();
+                let window_geometry = xdg_state.current().geometry;
+                drop(xdg_state);
+                Some((surf, surface_size, source_uv, window_geometry))
+            })
         else {
-            log::trace!("{}: no buffer for wl_surface", self.name);
+            log::trace!("{}: no buffer for wl_surface", self.title);
             return Ok(ShouldRender::Unable);
         };
 
+        let source_alpha_changed = self.source_has_alpha != surf.has_alpha;
+        self.source_has_alpha = surf.has_alpha;
+        if source_alpha_changed && self.pipeline.is_some() {
+            self.pipeline = None;
+        }
+        let force_render = tree_dirty || decoration_changed || source_alpha_changed || just_resumed;
+
         let mut meta = FrameMeta {
-            extent: surf.image.extent_u32arr(),
+            extent: [surface_size.w.max(1) as u32, surface_size.h.max(1) as u32],
             format: surf.image.format(),
             clear: WGfxClearMode::Clear([0.0, 0.0, 0.0, 0.0]),
             stereo: self.stereo.unwrap_or(StereoMode::None),
@@ -609,7 +774,48 @@ impl OverlayBackend for WvrWindowBackend {
         }
 
         let inner_extent = meta.extent;
-        self.sync_committed_toplevel_size(app, inner_extent);
+        let committed_window_extent = window_geometry.map_or(
+            [surface_size.w.max(1) as u32, surface_size.h.max(1) as u32],
+            |geometry| [geometry.size.w.max(1) as u32, geometry.size.h.max(1) as u32],
+        );
+        self.window_size = Some(overlay_size_from_client_size(
+            committed_window_extent,
+            self.server_side_decorations,
+        ));
+        self.sync_committed_toplevel_size(app, committed_window_extent);
+
+        if self.server_side_decorations {
+            meta.extent[0] += BORDER_SIZE * 2;
+            meta.extent[1] += BORDER_SIZE * 2 + BAR_SIZE;
+        }
+
+        let content_offset = self.content_offset();
+
+        if let Some(pipeline) = self.pipeline.as_mut() {
+            if self.inner_extent != inner_extent || decoration_changed {
+                pipeline.set_layout(
+                    app,
+                    [inner_extent[0] as _, inner_extent[1] as _],
+                    content_offset,
+                    Transform::Normal,
+                )?;
+                self.apply_extent(app, &meta)?;
+                self.inner_extent = inner_extent;
+            }
+        } else {
+            let pipeline = ScreenPipeline::new_wayland(
+                &meta,
+                app,
+                self.stereo.unwrap_or(StereoMode::None),
+                content_offset,
+                Transform::Normal,
+                self.source_has_alpha,
+            )?;
+            self.apply_extent(app, &meta)?;
+            self.pipeline = Some(pipeline);
+        }
+
+        self.pipeline.as_mut().unwrap().set_source_uv(source_uv);
 
         let hit_context = WvrHitContext {
             surfaces: hit_surfaces,
@@ -617,35 +823,9 @@ impl OverlayBackend for WvrWindowBackend {
             mouse_transform: self.mouse_transform,
             uv_range: self.uv_range.clone(),
             inner_extent,
-            panel_height: BORDER_SIZE * 2 + BAR_SIZE,
+            panel_height: self.panel_height(),
         };
         self.hit_context = Some(hit_context);
-
-        meta.extent[0] += BORDER_SIZE * 2;
-        meta.extent[1] += BORDER_SIZE * 2 + BAR_SIZE;
-
-        if let Some(pipeline) = self.pipeline.as_mut() {
-            if self.inner_extent != inner_extent {
-                pipeline.set_layout(
-                    app,
-                    [inner_extent[0] as _, inner_extent[1] as _],
-                    [BORDER_SIZE as _, (BAR_SIZE + BORDER_SIZE) as _],
-                    Transform::Normal,
-                )?;
-                self.apply_extent(app, &meta)?;
-                self.inner_extent = inner_extent;
-            }
-        } else {
-            let pipeline = ScreenPipeline::new(
-                &meta,
-                app,
-                self.stereo.unwrap_or(StereoMode::None),
-                [BORDER_SIZE as _, (BAR_SIZE + BORDER_SIZE) as _],
-                Transform::Normal,
-            )?;
-            self.apply_extent(app, &meta)?;
-            self.pipeline = Some(pipeline);
-        }
 
         let mouse = app
             .wvr_server
@@ -660,10 +840,45 @@ impl OverlayBackend for WvrWindowBackend {
                 y: (m.pos.y as f32) / (inner_extent[1] as f32),
             });
 
-        let dirty = self.mouse != mouse || rendered_surfaces_dirty(&self.popups, &popups);
-        if !self.scrolling {
-            self.mouse = mouse;
-        }
+        let cursor_status = {
+            let state = &mut app.wvr_server.as_mut().unwrap().manager.state;
+            if matches!(
+                &state.cursor_image,
+                CursorImageStatus::Surface(surface) if !surface.alive()
+            ) {
+                state.cursor_image = CursorImageStatus::default_named();
+            }
+            if mouse.is_some() {
+                state.cursor_image.clone()
+            } else {
+                CursorImageStatus::default_named()
+            }
+        };
+        let cursor_revision = match &cursor_status {
+            CursorImageStatus::Surface(surface) if surface.alive() => cursor_surface(surface),
+            _ => None,
+        };
+        let cursor_dirty = self.cursor_status != cursor_status
+            || match (&self.cursor_revision, &cursor_revision) {
+                (Some(a), Some(b)) => !a.same_revision(b),
+                (None, None) => false,
+                _ => true,
+            };
+        self.cursor_status = cursor_status;
+        self.cursor_revision = cursor_revision;
+        let cursor_redraw = match &self.cursor_status {
+            CursorImageStatus::Surface(surface) if surface.alive() => {
+                let state = &mut app.wvr_server.as_mut().unwrap().manager.state;
+                state.take_redraw_request(&surface.id())
+                    || state.has_pending_frame_callbacks(&surface.id())
+            }
+            _ => false,
+        };
+        let dirty = cursor_dirty
+            || cursor_redraw
+            || self.mouse != mouse
+            || rendered_surfaces_dirty(&self.popups, &popups);
+        self.mouse = mouse;
         self.popups = popups.into();
         self.meta = Some(meta);
 
@@ -675,11 +890,11 @@ impl OverlayBackend for WvrWindowBackend {
         if self
             .cur_image
             .as_ref()
-            .is_none_or(|i| *i.image() != *surf.image.image())
+            .is_none_or(|i| !Arc::ptr_eq(i.image(), surf.image.image()))
         {
             log::trace!(
                 "{}: new {} image",
-                self.name,
+                self.title,
                 if surf.dmabuf { "DMA-buf" } else { "SHM" }
             );
             self.cur_image = Some(surf.image);
@@ -696,12 +911,14 @@ impl OverlayBackend for WvrWindowBackend {
         app: &mut state::AppState,
         rdr: &mut RenderResources,
     ) -> anyhow::Result<()> {
-        self.panel.render(app, rdr)?;
-        // `GuiPanel` is not stereo-aware, so just render the same pass twice
-        if rdr.cmd_bufs.len() > 1 {
-            rdr.cmd_bufs.reverse();
+        if self.server_side_decorations {
             self.panel.render(app, rdr)?;
-            rdr.cmd_bufs.reverse();
+            // `GuiPanel` is not stereo-aware, so just render the same pass twice
+            if rdr.cmd_bufs.len() > 1 {
+                rdr.cmd_bufs.reverse();
+                self.panel.render(app, rdr)?;
+                rdr.cmd_bufs.reverse();
+            }
         }
 
         let image = self.cur_image.as_ref().unwrap().clone();
@@ -723,12 +940,24 @@ impl OverlayBackend for WvrWindowBackend {
         if let Some(wvr_server) = app.wvr_server.as_mut() {
             let state = &mut wvr_server.manager.state;
 
-            match state.cursor_image {
-                CursorImageStatus::Hidden => {}
-                CursorImageStatus::Named(_) | CursorImageStatus::Surface(_) => {
-                    // TODO: properly render surface?
-                    if let Some(mouse) = self.mouse.as_ref() {
-                        self.pipeline.as_mut().unwrap().render_mouse(mouse, rdr)?;
+            if let Some(mouse) = self.mouse.as_ref() {
+                match self.cursor_status.clone() {
+                    CursorImageStatus::Hidden => {}
+                    CursorImageStatus::Surface(surface) if surface.alive() => {
+                        if let Some(cursor) = self.cursor_revision.as_ref() {
+                            self.pipeline.as_mut().unwrap().render_mouse(
+                                mouse,
+                                rdr,
+                                Some(cursor),
+                            )?;
+                        }
+                        state.send_frame_callbacks_for_surface_id(&surface.id());
+                    }
+                    CursorImageStatus::Named(_) | CursorImageStatus::Surface(_) => {
+                        self.pipeline
+                            .as_mut()
+                            .unwrap()
+                            .render_mouse(mouse, rdr, None)?;
                     }
                 }
             }
@@ -762,6 +991,9 @@ impl OverlayBackend for WvrWindowBackend {
                 self.overlay_id = oid;
                 let wvr_server = app.wvr_server.as_mut().unwrap(); //never None
                 wvr_server.overlay_added(oid, self.window);
+            }
+            OverlayEventData::WvrCommand(WvrCommand::SetIcon(icon)) => {
+                self.icon = icon;
             }
             OverlayEventData::WvrCommand(WvrCommand::ReloadTitle) => {
                 let wvr_server = app.wvr_server.as_mut().unwrap(); //never None
@@ -797,7 +1029,12 @@ impl OverlayBackend for WvrWindowBackend {
                     log::warn!("Could not process resize request: window not found");
                     return Ok(());
                 };
-                let size: Size<i32, Logical> = Size::new(new_size[0] as i32, new_size[1] as i32);
+                // xdg_toplevel.configure has client window geometry, exclude decorations
+                let client_width = new_size[0].saturating_sub(BORDER_SIZE * 2).max(1);
+                let client_height = new_size[1]
+                    .saturating_sub(BORDER_SIZE * 2 + BAR_SIZE)
+                    .max(1);
+                let size: Size<i32, Logical> = Size::new(client_width as i32, client_height as i32);
                 win.checked_configure_size(size);
             }
             _ => {}
@@ -807,9 +1044,25 @@ impl OverlayBackend for WvrWindowBackend {
     }
 
     fn on_hover(&mut self, app: &mut state::AppState, hit: &input::PointerHit) -> HoverResult {
+        let is_scrolling = |idx: usize| {
+            let pointer = &app.input_state.pointers[idx];
+            pointer.tracked
+                && (pointer.now.scroll_x.abs() > 0.1 || pointer.now.scroll_y.abs() > 0.1)
+        };
+        if is_scrolling(1 - hit.pointer) && !is_scrolling(hit.pointer) {
+            return HoverResult::consume();
+        }
+
         if std::mem::take(&mut self.scrolling) {
             // we scrolled on previous frame so don't send mouse move events in case the user wants to scroll on this frame as well
             return HoverResult::consume();
+        }
+
+        if let Some(wvr_server) = app.wvr_server.as_mut() {
+            if wvr_server.dnd_active() && !wvr_server.dnd_active_for_pointer(hit.pointer) {
+                return HoverResult::consume();
+            }
+            wvr_server.set_vr_pointer(hit.pointer);
         }
 
         let Some(ref ctx) = self.hit_context else {
@@ -818,6 +1071,15 @@ impl OverlayBackend for WvrWindowBackend {
 
         match ctx.hit_target(hit) {
             Some(WvrHitTarget::Panel(hit2)) => {
+                if let Some(wvr_server) = app.wvr_server.as_mut() {
+                    wvr_server.clear_dnd_focus(hit.pointer);
+                    wvr_server.send_mouse_move(
+                        PointerFocusTarget::None,
+                        ctx.unclamped_client_pos_from_hit(hit),
+                        self.window,
+                        false,
+                    );
+                }
                 self.panel_hovered = true;
                 self.panel.on_hover(app, &hit2)
             }
@@ -887,12 +1149,26 @@ impl OverlayBackend for WvrWindowBackend {
             self.panel.on_left(app, pointer);
             self.panel_hovered = false;
         }
+        if let Some(wvr_server) = app.wvr_server.as_mut() {
+            wvr_server.leave_overlay(self.window, pointer);
+        }
     }
 
     fn on_pointer(&mut self, app: &mut state::AppState, hit: &input::PointerHit, pressed: bool) {
         let Some(index) = Self::mouse_index_from_mode(hit.mode) else {
             return;
         };
+
+        if let Some(wvr_server) = app.wvr_server.as_mut() {
+            if wvr_server.dnd_active() && !wvr_server.dnd_active_for_pointer(hit.pointer) {
+                return;
+            }
+            wvr_server.set_vr_pointer_button(hit.pointer, pressed);
+            if !pressed && wvr_server.dnd_active_for_pointer(hit.pointer) {
+                wvr_server.send_dnd_release(index);
+                return;
+            }
+        }
 
         let Some(ref ctx) = self.hit_context else {
             return;
@@ -1005,14 +1281,30 @@ impl OverlayBackend for WvrWindowBackend {
                 let _ = hit2;
             }
             Some(
-                WvrHitTarget::Popup { global_pos, .. } | WvrHitTarget::Surface { global_pos, .. },
+                WvrHitTarget::Popup {
+                    surface,
+                    global_pos,
+                    origin,
+                }
+                | WvrHitTarget::Surface {
+                    surface,
+                    global_pos,
+                    origin,
+                },
             ) => {
                 let wvr_server = app.wvr_server.as_mut().unwrap();
-                wvr_server.send_mouse_scroll(self.window, global_pos, delta);
+                wvr_server.set_vr_pointer(hit.pointer);
+                wvr_server.send_mouse_scroll(
+                    PointerFocusTarget::Surface { surface, origin },
+                    self.window,
+                    global_pos,
+                    delta,
+                );
             }
             Some(WvrHitTarget::Toplevel { pos }) => {
                 let wvr_server = app.wvr_server.as_mut().unwrap();
-                wvr_server.send_mouse_scroll(self.window, pos, delta);
+                wvr_server.set_vr_pointer(hit.pointer);
+                wvr_server.send_mouse_scroll(PointerFocusTarget::Toplevel, self.window, pos, delta);
             }
             None => {}
         }
@@ -1033,6 +1325,7 @@ impl OverlayBackend for WvrWindowBackend {
                 self.stereo_adjust_mouse,
             )),
             BackendAttrib::Resizable => Some(BackendAttribValue::Resizable(self.resizable)),
+            BackendAttrib::WindowSize => self.window_size.map(BackendAttribValue::WindowSize),
 
             _ => None,
         }
@@ -1041,7 +1334,7 @@ impl OverlayBackend for WvrWindowBackend {
         match value {
             BackendAttribValue::Stereo(new) => {
                 if let Some(stereo) = self.stereo.as_mut() {
-                    log::debug!("{}: stereo: {stereo:?} → {new:?}", self.name);
+                    log::debug!("{}: stereo: {stereo:?} → {new:?}", self.title);
                     *stereo = new;
                     if let Some(meta) = self.meta {
                         let _ = self.apply_extent(app, &meta);
@@ -1075,8 +1368,22 @@ impl OverlayBackend for WvrWindowBackend {
                     log::warn!("Could not process resize request: window not found");
                     return true;
                 };
-                let size: Size<i32, Logical> = Size::new(new_size[0] as i32, new_size[1] as i32);
-                win.checked_configure_size(size);
+                let ssd = wvr_server
+                    .manager
+                    .state
+                    .has_server_side_decorations(win.toplevel.wl_surface());
+                let size = win
+                    .clamp_configure_size(client_size_from_overlay_size(new_size, ssd), win.bounds);
+                if !win.toplevel.is_initial_configure_sent() {
+                    win.toplevel
+                        .with_pending_state(|state| state.size = Some(size));
+                    win.remember_committed_size(size, None);
+                } else if win.size_x != size.w as u32
+                    || win.size_y != size.h as u32
+                    || win.pending_configure.is_some()
+                {
+                    win.checked_configure_size(size);
+                }
                 true
             }
             _ => false,

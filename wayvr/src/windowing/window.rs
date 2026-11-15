@@ -1,14 +1,17 @@
 use glam::{Affine3A, EulerRot, Mat3A, Quat, Vec3, Vec3A};
 use idmap_derive::IntegerId;
-use std::{f32::consts::PI, sync::Arc};
+use std::{f32::consts::PI, sync::Arc, time::Instant};
 use wlx_common::windowing::{OverlayWindowState, Positioning};
 
 use crate::{
+    overlays::toast::TOAST_NAME,
     state::AppState,
     subsystem::input::InputFocus,
     windowing::{
-        backend::{FrameMeta, OverlayBackend, RenderResources, ShouldRender},
-        snap_upright,
+        backend::{
+            FrameMeta, OverlayBackend, OverlayLifetimeUpdate, RenderResources, ShouldRender,
+        },
+        raycast_overlay, snap_upright,
     },
 };
 
@@ -67,8 +70,49 @@ pub enum OverlayCategory {
     Passthru,
 }
 
+#[derive(Debug, Clone)]
+pub struct OverlayLifetime {
+    remaining: f32,
+    duration: f32,
+    fade_duration: f32,
+    base_alpha: f32,
+    pause_on_gaze: bool,
+    last_tick: Instant,
+}
+
+impl OverlayLifetime {
+    pub fn new(timeout: f32, fade_duration: f32, base_alpha: f32, pause_on_gaze: bool) -> Self {
+        let timeout = timeout.max(0.0);
+        Self {
+            remaining: timeout,
+            duration: timeout,
+            fade_duration: fade_duration.max(0.0),
+            base_alpha: base_alpha.clamp(0.0, 1.0),
+            pause_on_gaze,
+            last_tick: Instant::now(),
+        }
+    }
+
+    pub fn set_expiry(&mut self, until: Instant) {
+        let now = Instant::now();
+        let remaining = until.duration_since(now).as_secs_f32();
+        if remaining.is_finite() {
+            self.remaining = remaining;
+            self.last_tick = now;
+        }
+    }
+
+    pub const fn is_expired(&self) -> bool {
+        self.remaining <= 0.0
+    }
+}
+
 pub struct OverlayWindowConfig {
     pub name: Arc<str>,
+    /// Optional presentation title
+    pub title: Option<Arc<str>>,
+    pub persistent: bool,
+    pub restore_on_spawn: bool,
     pub backend: Box<dyn OverlayBackend>,
     /// The default state to show when the overlay is newly spawned.
     pub default_state: OverlayWindowState,
@@ -92,12 +136,21 @@ pub struct OverlayWindowConfig {
     pub resizing: bool,
     /// Used by grab to pause following of HMD or other devices
     pub pause_movement: bool,
+    /// Optional runtime lifetime. When it expires, the manager drops this overlay.
+    pub lifetime: Option<OverlayLifetime>,
 }
 
 impl OverlayWindowConfig {
+    pub const fn can_persist(&self) -> bool {
+        self.persistent
+    }
+
     pub fn from_backend(backend: Box<dyn OverlayBackend>) -> Self {
         Self {
             name: "".into(),
+            title: None,
+            persistent: true,
+            restore_on_spawn: true,
             backend,
             default_state: OverlayWindowState {
                 transform: Affine3A::from_translation(Vec3::NEG_Z),
@@ -113,6 +166,7 @@ impl OverlayWindowConfig {
             editing: false,
             resizing: false,
             pause_movement: false,
+            lifetime: None,
         }
     }
 
@@ -136,9 +190,85 @@ impl OverlayWindowConfig {
         self.active_state = None;
     }
 
-    pub fn tick(&mut self, app: &mut AppState) {
+    /// Returns true when this overlay's runtime lifetime has expired.
+    pub fn tick(&mut self, app: &mut AppState) -> bool {
         self.auto_movement(app);
         self.angle_fade(app);
+        self.tick_lifetime(app)
+    }
+
+    pub fn set_lifetime_expiry(&mut self, until: Instant) {
+        if let Some(lifetime) = self.lifetime.as_mut() {
+            lifetime.set_expiry(until);
+        }
+    }
+
+    fn tick_lifetime(&mut self, app: &mut AppState) -> bool {
+        let Some(mut lifetime) = self.lifetime.take() else {
+            return false;
+        };
+
+        let gaze_paused = lifetime.pause_on_gaze
+            && app
+                .input_state
+                .eye_gaze
+                .as_ref()
+                .is_some_and(|gaze| self.ray_hits_overlay(gaze));
+
+        if self.name == *TOAST_NAME {
+            app.toast_queue.gaze_paused = gaze_paused;
+        }
+
+        let now = Instant::now();
+        let elapsed = now.duration_since(lifetime.last_tick).as_secs_f32();
+        lifetime.last_tick = now;
+
+        if !gaze_paused {
+            lifetime.remaining = (lifetime.remaining - elapsed).max(0.0);
+        }
+
+        let alpha = if lifetime.fade_duration > 0.0 && lifetime.remaining < lifetime.fade_duration {
+            let fade = (lifetime.remaining / lifetime.fade_duration).clamp(0.0, 1.0);
+            lifetime.base_alpha * fade * fade
+        } else {
+            lifetime.base_alpha
+        };
+
+        if let Some(state) = self.active_state.as_mut()
+            && (state.alpha - alpha).abs() > f32::EPSILON
+        {
+            state.alpha = alpha;
+            self.dirty = true;
+        }
+
+        self.backend.on_lifetime_update(OverlayLifetimeUpdate {
+            remaining: lifetime.remaining,
+            duration: lifetime.duration,
+            elapsed,
+            paused: gaze_paused,
+        });
+
+        let expired = lifetime.remaining <= 0.0;
+        self.lifetime = Some(lifetime);
+        expired
+    }
+
+    fn ray_hits_overlay(&mut self, ray: &Affine3A) -> bool {
+        let Some(state) = self.active_state.as_ref() else {
+            return false;
+        };
+        let transform = state.transform;
+        let curvature = state.curvature;
+
+        let Some((_dist, local_pos)) = raycast_overlay(ray, &transform, curvature) else {
+            return false;
+        };
+        let Some(interaction_transform) = self.backend.get_interaction_transform() else {
+            return false;
+        };
+
+        let uv = interaction_transform.transform_point2(local_pos);
+        (0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y)
     }
 
     fn auto_movement(&mut self, app: &mut AppState) {
@@ -161,8 +291,8 @@ impl OverlayWindowConfig {
                 app.input_state.pointers[hand as usize].pose * cur_transform,
                 lerp,
             ),
-            Positioning::Anchored => (app.anchor * cur_transform, 1.0),
-            Positioning::Static | Positioning::Floating => (state.transform, 1.0), // STAGE space
+            Positioning::Anchored | Positioning::Floating => (app.anchor * cur_transform, 1.0),
+            Positioning::Static => (state.transform, 1.0), // STAGE space
         };
 
         state.transform = match lerp {
@@ -206,12 +336,18 @@ impl OverlayWindowConfig {
             return;
         }
 
-        let to_hmd = (state.transform.translation - app.input_state.hmd.translation).normalize();
-        let watch_normal = state.transform.transform_vector3a(Vec3A::NEG_Z).normalize();
+        let to_hmd =
+            (state.transform.translation - app.input_state.hmd.translation).normalize_or_zero();
+        let watch_normal = state
+            .transform
+            .transform_vector3a(Vec3A::NEG_Z)
+            .normalize_or_zero();
         let dot = to_hmd.dot(watch_normal);
 
-        state.alpha = (dot - app.session.config.watch_view_angle_min)
-            / (app.session.config.watch_view_angle_max - app.session.config.watch_view_angle_min);
+        let range = (app.session.config.watch_view_angle_max
+            - app.session.config.watch_view_angle_min)
+            .max(0.01);
+        state.alpha = (dot - app.session.config.watch_view_angle_min) / range;
         state.alpha += 0.1;
         state.alpha = state.alpha.clamp(0., 1.);
     }
@@ -227,9 +363,9 @@ impl OverlayWindowConfig {
             .unwrap_or(self.default_state.transform);
 
         let parent_transform = match state.positioning {
-            Positioning::Floating | Positioning::FollowHead { .. } => app.input_state.hmd,
+            Positioning::FollowHead { .. } => app.input_state.hmd,
             Positioning::FollowHand { hand, .. } => app.input_state.pointers[hand as usize].pose,
-            Positioning::Anchored => app.anchor,
+            Positioning::Anchored | Positioning::Floating => app.anchor,
             Positioning::Static => {
                 if hard_reset {
                     app.input_state.hmd
@@ -317,7 +453,7 @@ pub fn scalar_scale(a: &Affine3A) -> f32 {
 
 pub fn save_transform(state: &mut OverlayWindowState, app: &mut AppState) {
     let parent_transform = match state.positioning {
-        Positioning::Floating => snap_upright(app.input_state.hmd, Vec3A::Y),
+        Positioning::Floating => app.anchor,
         Positioning::FollowHead { .. } => app.input_state.hmd,
         Positioning::FollowHand { hand, .. } => app.input_state.pointers[hand as usize].pose,
         Positioning::Anchored => snap_upright(app.anchor, Vec3A::Y),

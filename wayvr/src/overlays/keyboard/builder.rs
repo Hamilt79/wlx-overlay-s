@@ -15,15 +15,15 @@ use anyhow::Context;
 use glam::{FloatExt, Mat4, Vec2, vec2, vec3};
 use smallvec::{SmallVec, smallvec};
 use wgui::{
-    animation::{Animation, AnimationEasing},
-    assets::AssetPath,
+    animation::{Animation, AnimationDuration, AnimationEasing},
+    assets::AssetPathRef,
     color::{WguiColor, WguiColorName},
     event::{self, CallbackMetadata, EventListenerKind},
     layout::{LayoutUpdateParams, WidgetID},
     log::LogErr,
     palette::WguiColorPalette,
     parser::{Fetchable, ParseDocumentParams, TemplateParams},
-    renderer_vk::util,
+    renderer::util,
     taffy::{self, prelude::length},
     widget::{
         EventResult, div::WidgetDiv, label::WidgetLabel, rectangle::WidgetRectangle,
@@ -41,7 +41,10 @@ const PIXELS_PER_UNIT: f32 = 60.;
 fn new_doc_params(panel: &mut GuiPanel<KeyboardState>) -> ParseDocumentParams<'static> {
     ParseDocumentParams {
         globals: panel.layout.state.globals.clone(),
-        path: AssetPath::FileOrBuiltIn("gui/keyboard.xml"),
+        path: AssetPathRef::FileOrBuiltIn {
+            path: "gui/keyboard.xml",
+            fallback: None,
+        },
         extra: panel.doc_extra.take().unwrap_or_default(),
     }
 }
@@ -50,7 +53,7 @@ fn bool_to_rc_str(val: bool) -> Rc<str> {
     if val { "1" } else { "0" }.into()
 }
 
-#[allow(clippy::too_many_lines, clippy::significant_drop_tightening)]
+#[allow(clippy::too_many_lines)]
 pub(super) fn create_keyboard_panel(
     app: &mut AppState,
     keymap: Option<&XkbKeymap>,
@@ -74,14 +77,14 @@ pub(super) fn create_keyboard_panel(
 
     let doc_params = new_doc_params(&mut panel);
 
-    let anim_mult = app.wgui_theme.animation_mult;
-
     let root = panel
         .parser_state
         .get_widget_id("keyboard_root")
         .context("Element with id 'keyboard_root' not found; keyboard.xml may be out of date.")?;
 
     let has_altgr = keymap.as_ref().is_some_and(|m| XkbKeymap::has_altgr(m));
+
+    let keymap_switch_layouts = super::keymap_layouts(&app.session.config, layout);
 
     for row in 0..layout.key_sizes.len() {
         let (div, _) = panel.layout.add_child(
@@ -104,13 +107,9 @@ pub(super) fn create_keyboard_panel(
                 height: length(PIXELS_PER_UNIT),
             };
 
-            let Some(key) = layout.get_key_data(
-                keymap,
-                has_altgr,
-                col,
-                row,
-                &app.session.config.keyboard_layouts,
-            ) else {
+            let Some(key) =
+                layout.get_key_data(keymap, has_altgr, col, row, &keymap_switch_layouts)
+            else {
                 let _ = panel.layout.add_child(
                     div.id,
                     WidgetDiv::create(),
@@ -206,7 +205,7 @@ pub(super) fn create_keyboard_panel(
                         let k = key_state.clone();
                         move |common, data, _app, _state| {
                             common.alterables.trigger_haptics();
-                            on_enter_anim(k.clone(), common, data, anim_mult, width_mul);
+                            on_enter_anim(k.clone(), common, data, width_mul);
                             Ok(EventResult::Pass)
                         }
                     }),
@@ -218,7 +217,7 @@ pub(super) fn create_keyboard_panel(
                         let k = key_state.clone();
                         move |common, data, _app, _state| {
                             common.alterables.trigger_haptics();
-                            on_leave_anim(k.clone(), common, data, anim_mult, width_mul);
+                            on_leave_anim(k.clone(), common, data, width_mul);
                             Ok(EventResult::Pass)
                         }
                     }),
@@ -415,12 +414,11 @@ fn on_enter_anim(
     key_state: Rc<KeyState>,
     common: &mut event::CallbackDataCommon,
     data: &event::CallbackData,
-    anim_mult: f32,
     width_mult: f32,
 ) {
-    common.alterables.animate(Animation::new(
+    Animation::new(
         data.widget_id,
-        (10. * anim_mult) as _,
+        AnimationDuration::Seconds(0.1666),
         AnimationEasing::OutBack,
         Box::new(move |common, data| {
             let rect = data.obj.get_as_mut::<WidgetRectangle>().unwrap();
@@ -456,19 +454,19 @@ fn on_enter_anim(
                 get_anim_transform(data.pos, data.widget_boundary.size, width_mult);
             common.alterables.mark_redraw();
         }),
-    ));
+    )
+    .submit(common.alterables);
 }
 
 fn on_leave_anim(
     key_state: Rc<KeyState>,
     common: &mut event::CallbackDataCommon,
     data: &event::CallbackData,
-    anim_mult: f32,
     width_mult: f32,
 ) {
-    common.alterables.animate(Animation::new(
+    Animation::new(
         data.widget_id,
-        (15. * anim_mult) as _,
+        AnimationDuration::Seconds(0.25),
         AnimationEasing::OutQuad,
         Box::new(move |common, data| {
             let rect = data.obj.get_as_mut::<WidgetRectangle>().unwrap();
@@ -506,7 +504,8 @@ fn on_leave_anim(
                 get_anim_transform(1.0 - data.pos, data.widget_boundary.size, width_mult);
             common.alterables.mark_redraw();
         }),
-    ));
+    )
+    .submit(common.alterables);
 }
 
 fn on_press_anim(

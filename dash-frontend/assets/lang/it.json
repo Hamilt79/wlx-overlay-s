@@ -100,7 +100,10 @@
 			"RIGHT": "Destro",
 			"COMPONENT": "Tipo di attuazione",
 			"SUBPATH": "Comando di attivazione",
-			"THRESHOLD": "Attiva sopra il valore superiore\nDisattiva sotto il valore inferiore"
+			"THRESHOLD": "Attiva sopra il valore superiore\nDisattiva sotto il valore inferiore",
+			"CHORD": "Combinazione",
+			"CHORD_ADD_INPUT": "Aggiungi input combinazione",
+			"CHORD_INPUT_HAND": "Mano di input"
 		},
 		"BROWSE_ONLINE_CATALOG": "Sfoglia catalogo online...",
 		"BROWSE_SKYMAPS": "Sfoglia skymap",
@@ -139,8 +142,6 @@
 		"HANDSFREE_POINTER_HELP": "Input da usare quando i controller \ndi movimento non sono disponibili.\nPizzico sinistro per afferrare, destro per cliccare.",
 		"HANDSFREE_ALT_TAB": "Mirino commutatore app",
 		"HANDSFREE_ALT_TAB_HELP": "Tieni premuto Super+X, punta alla finestra desiderata e rilascia per cambiare focus.",
-		"HIDE_GRAB_HELP": "Nascondi guida alla presa",
-		"HIDE_USERNAME": "Nascondi nome utente",
 		"INPUT_EMULATION_METHOD": "Metodo di emulazione input",
 		"INPUT_EMULATION_METHOD_HELP": "Prova a cambiarlo se l'input del mouse o\ndella tastiera non viene registrato.",
 		"INPUT_CAPTURE_METHOD": "Metodo di acquisizione input",
@@ -156,7 +157,6 @@
 		"LEFT_HANDED_MOUSE": "Mouse per mancini",
 		"LEFT_HANDED_MOUSE_HELP": "Usalo se i tasti del mouse sono invertiti",
 		"LONG_PRESS_DURATION": "Durata pressione lunga",
-		"LOOK_AND_FEEL": "Aspetto e stile",
 		"MISC": "Varie",
 		"NOTIFICATIONS_ENABLED": "Attiva notifiche",
 		"NOTIFICATIONS_SOUND_ENABLED": "Suoni di notifica",
@@ -198,8 +198,6 @@
 		"SAVE_PLAYSPACE_CENTER_HELP": "Usa il playspace corrente per il comando di reset del playspace.",
 		"RESET_PLAYSPACE_CENTER": "Resetta centro playspace",
 		"RESET_PLAYSPACE_CENTER_HELP": "Rimuovi il centro del playspace impostato precedentemente.",
-		"RESTART_SOFTWARE": "Riavvia software",
-		"RESTART_SOFTWARE_HELP": "Applica le impostazioni che richiedono il riavvio",
 		"ROUND_MULTIPLIER": "Arrotondamento bordi UI",
 		"SCREEN_RENDER_DOWN": "Rendering schermo a risoluzione inferiore",
 		"SCREEN_RENDER_DOWN_HELP": "Riduce l'effetto aliasing sugli schermi ad alta risoluzione",
@@ -209,7 +207,6 @@
 		"SNAP_ANGLE_DEG_HELP": "Le finestre afferrate si allineano a questo angolo sugli assi di beccheggio e rollio.",
 		"ENABLE_WATCH": "Attiva orologio",
 		"SETS_ON_WATCH": "Set sull'orologio",
-		"SHOW_WELCOME_SCREEN": "Mostra schermata di benvenuto",
 		"SKYBOX": "Skymap",
 		"SKYMAP_ALREADY_DOWNLOADED": "Questo skymap è già stato scaricato. Seleziona l'azione desiderata.",
 		"SPACE_DRAG": "Playspace",
@@ -253,7 +250,32 @@
 		"STATISTICS": "Statistiche",
 		"ROTATIONS": "Rotazioni HMD",
 		"SESSION_TIME": "Tempo sessione",
-		"LENS_SEPARATION_MM": "Distanza lenti (mm)"
+		"LENS_SEPARATION_MM": "Distanza lenti (mm)",
+		"MIDDLE_GRABS_SINGLE": "Il modificatore click centrale afferra singoli oggetti",
+		"MIDDLE_GRABS_SINGLE_HELP": "Afferrando con il modificatore click centrale (laser viola),\nsi afferrano i singoli overlay e non l'intero set",
+		"DIAGNOSTICS_REASON": {
+			"PACTL": "Necessario per il controllo di altoparlanti/microfono e il cambio della scheda audio",
+			"CAGE": "Consigliato in caso di incompatibilità con alcune applicazioni X11 (Modalità compatibilità)",
+			"XWAYLAND_SATELLITE": "Consigliato per eseguire applicazioni X11 (Xwayland) in modalità nativa",
+			"XDG_OPEN": "Necessario per aprire URL o giochi Steam"
+		},
+		"DIAGNOSTICS": {
+			"CPU_ACCESSIBLE_VRAM": "VRAM accessibile dalla CPU: {NUM} MiB",
+			"TITLE": "Diagnostica",
+			"ENABLE_REBAR": "Abilita Resizable BAR nelle impostazioni del BIOS per prestazioni VR ottimali"
+		},
+		"TUTORIAL": "Tutorial",
+		"RESTART_WAYVR": "Riavvia WayVR",
+		"CLOSE_WAYVR": "Chiudi WayVR",
+		"SPEECH_TO_TEXT": "Speech-to-text",
+		"WHISPER_GPU_SELECT": "Seleziona GPU",
+		"SHOW_USERNAME": "Mostra nome utente",
+		"SOUND": "Audio",
+		"APPEARANCE": "Aspetto",
+		"OVERLAYS": "Overlay",
+		"SHOW_GRAB_HELP": "Mostra aiuto presa",
+		"WATCH": "Watch",
+		"VARIOUS": "Varie"
 	},
 	"APPLICATION_LAUNCHER": "Avvio applicazioni",
 	"APPLICATION_STARTED": "Applicazione avviata",
@@ -270,7 +292,8 @@
 		"SETTINGS": "Impostazioni audio",
 		"SPEAKERS": "Altoparlanti",
 		"SPEAKERS_SET_SUCCESSFULLY": "Altoparlanti impostati correttamente",
-		"VOLUME": "Volume"
+		"VOLUME": "Volume",
+		"SWITCH_TO_THIS_DEVICE": "Passa a questo dispositivo"
 	},
 	"CLOSE_WINDOW": "Chiudi finestra",
 	"CREATION_DATE": "Data di creazione",
@@ -295,8 +318,6 @@
 		"DOUBLE_PRESS_TO_TOGGLE": "Premi due volte B (su Index) o Y (su Meta) per mostrare, ricentrare o nascondere il tuo Set. Prova ora.",
 		"FEATURES_DOCUMENTATION": "Ci sono molte altre funzioni che vale la pena personalizzare. Per maggiori informazioni, consulta la documentazione su",
 		"FINISH_TUTORIAL": "Completa tutorial",
-		"GRAB_BOTH_HANDS": "Afferra con entrambe le mani se vuoi spostare un overlay specifico del tuo set.",
-		"GRAB_ONE_HAND": "Afferra con una mano per spostare il set.",
 		"GREETING": "Ciao!",
 		"GUIDE_INTRO": "Ti guidiamo attraverso i primi passi.",
 		"LASER_COLORS": "Colori del laser",
@@ -311,7 +332,11 @@
 		"RIGHT_CLICK_MODE_ORANGE_LASER": "Modalità tasto destro: Laser arancione",
 		"THANKS_FOR_INSTALLING": "Grazie per aver installato WayVR!",
 		"WATCH": "Orologio",
-		"WORKING_SET": "Set attivo"
+		"WORKING_SET": "Set attivo",
+		"SHOWHIDE_TOGGLE_HELP": "Per mostrare, nascondere o ricentrare il tuo workspace virtuale:\nFrame: View+LB,\nIndex: Premi due volte B,\nMeta: Premi due volte Y.\nProvaci ora.",
+		"GRAB_KBD": "Afferra la tastiera per spostare il tuo Set.",
+		"GRAB_OVERLAY": "Afferra qualsiasi altra cosa per spostarla indipendentemente.",
+		"SHOW_HIDE_RECENTER": "Mostra/Nascondi/Ricentra"
 	},
 	"DOWNLOAD_AGAIN": "Scarica di nuovo",
 	"DOWNLOADING_FILE": "Download file in corso...",
@@ -355,5 +380,18 @@
 	"ADD_TO_FAVOURITES": "Aggiungi alle applicazioni fissate",
 	"ADD_TO_FAVOURITES_HINT": "Salva il preset e fissalo al cassetto delle app",
 	"REMOVE_FROM_FAVOURITES": "Rimuovi dalle app fissate",
-	"EMPTY": "Vuoto"
+	"EMPTY": "Vuoto",
+	"INSTALLED": "Installato",
+	"NOT_INSTALLED": "Non installato",
+	"POWER_OPTIONS": {
+		"TITLE": "Opzioni di alimentazione",
+		"SHUTDOWN": "Spegni",
+		"SUSPEND": "Sospendi",
+		"SHUTDOWN_ARE_YOU_SURE": "Sei sicuro di voler spegnere il computer?",
+		"NOT_SUPPORTED": "Le opzioni di alimentazione richiedono systemd o elogind.",
+		"SUSPEND_ARE_YOU_SURE": "Sei sicuro di voler mettere il computer in sospensione?"
+	},
+	"YES": "Sì",
+	"NO": "No",
+	"RESET_SPACE_DRAG": "Reset trascinamento playspace"
 }

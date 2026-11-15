@@ -41,6 +41,11 @@
       "requirement": "optional"
     },
     {
+      "name": "/actions/default/in/ToggleDashboard",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
       "name": "/actions/default/in/SpaceDrag",
       "type": "boolean",
       "requirement": "optional"
@@ -81,6 +86,11 @@
       "requirement": "optional"
     },
     {
+      "name": "/actions/default/in/EyeTracking",
+      "type": "eyetracking",
+      "requirement": "optional"
+    },
+    {
       "name": "/actions/default/out/HapticsLeft",
       "type": "vibration"
     },
@@ -107,6 +117,14 @@
     {
       "controller_type": "vive_controller",
       "binding_url": "actions_binding_vive.json"
+    },
+    {
+      "controller_type": "frame_controller",
+      "binding_url": "actions_binding_frame.json"
+    },
+    {
+      "controller_type": "generic_hmd",
+      "binding_url": "actions_binding_generic_hmd.json"
     }
   ],
   "localization": []

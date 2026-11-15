@@ -11,10 +11,10 @@ use ovr_overlay::{
     sys::{ETrackedDeviceProperty, EVRApplicationType, EVREventType},
 };
 use smallvec::smallvec;
-use vulkano::{Handle, VulkanObject, device::physical::PhysicalDevice};
 use wgui::i18n::Translation;
 use wlx_common::{dash_interface::InterfaceFeats, overlays::ToastTopic};
 
+use crate::system::SystemTaskManager;
 use crate::{
     Args, FRAME_COUNTER, RUNNING, XrBackend,
     backend::{
@@ -77,16 +77,12 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
     let mut chaperone_mgr = context.chaperone_setup_mngr();
     let mut compositor_mgr = context.compositor_mngr();
 
-    let device_extensions_fn = |device: &PhysicalDevice| {
-        let names = compositor_mgr.get_vulkan_device_extensions_required(device.handle().as_raw());
-        names.iter().map(std::string::String::as_str).collect()
+    let device_extensions_fn = |physical_device_handle: u64| {
+        compositor_mgr.get_vulkan_device_extensions_required(physical_device_handle)
     };
 
     let mut compositor_mgr = context.compositor_mngr();
-    let instance_extensions = {
-        let names = compositor_mgr.get_vulkan_instance_extensions_required();
-        names.iter().map(std::string::String::as_str).collect()
-    };
+    let instance_extensions = compositor_mgr.get_vulkan_instance_extensions_required();
 
     let feats = InterfaceFeats::default_for_backend(XrBackend::OpenVR);
 
@@ -115,11 +111,15 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
 
     app.late_init();
 
-    if args.install {
+    if args.skip_manifest {
         let _ = install_manifest(&mut app_mgr);
     }
 
     let mut overlays = OverlayWindowManager::<OpenVrOverlayData>::new(&mut app, args.headless)?;
+
+    let mut dashboard_hidden = false;
+    let mut dash_toast_shown = false;
+    let mut dash_toast_id = None;
 
     let mut playspace = playspace::PlayspaceMover::new();
     playspace.playspace_changed(&mut compositor_mgr, &mut chaperone_mgr);
@@ -145,7 +145,7 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
     let mut next_device_update = Instant::now();
     let mut due_tasks = VecDeque::with_capacity(4);
 
-    let mut lines = LinePool::new(app.gfx.clone())?;
+    let mut lines = LinePool::new(&app.gfx_extras.gfx_pool)?;
     let pointer_lines = [lines.allocate(), lines.allocate()];
     let mut current_lines = Vec::with_capacity(2);
     let mut last_frame_time = Instant::now();
@@ -209,6 +209,39 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
             }
         }
 
+        if !dashboard_hidden {
+            if overlay_mgr.is_dashboard_visible() {
+                if !dash_toast_shown {
+                    let id = Toast::new(
+                        ToastTopic::Priority,
+                        Some(Translation::from_translation_key(
+                            "TOAST.STEAMVR_DASH_TITLE",
+                        )),
+                        Translation::from_translation_key("TOAST.STEAMVR_DASH_TEXT"),
+                    )
+                    .with_timeout(300.0) // we'll zero this if dash gets hidden
+                    .submit(&mut app);
+                    dash_toast_id = Some(id);
+                    dash_toast_shown = true;
+                }
+            } else {
+                dashboard_hidden = true;
+                if let Some(id) = dash_toast_id {
+                    Toast::expire_now(&mut app, id);
+                } else if !args.show {
+                    Toast::new(
+                        ToastTopic::Priority,
+                        Some(Translation::from_translation_key(
+                            "TOAST.WAYVR_RUNNING_TITLE",
+                        )),
+                        Translation::from_translation_key("TOAST.WAYVR_RUNNING_TEXT"),
+                    )
+                    .with_timeout(5.0)
+                    .submit(&mut app);
+                }
+            }
+        }
+
         if next_device_update <= Instant::now() {
             let changed = input_source.update_devices(&mut system_mgr, &mut app);
             if changed {
@@ -228,6 +261,7 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                 TaskType::Input(task) => {
                     app.input_state.handle_task(task);
                 }
+                TaskType::System(task) => SystemTaskManager::handle_task(task)?,
                 TaskType::Overlay(task) => {
                     overlays.handle_task(&mut app, task)?;
                 }
@@ -237,6 +271,13 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                 TaskType::OpenVR(task) => match task {
                     OpenVrTask::ColorGain(channel, value) => {
                         let _ = adjust_gain(&mut settings_mgr, channel, value);
+                    }
+                    OpenVrTask::ShowBindingsUI => {
+                        // hide current set because overlay sort order is broken
+                        // and will cover the bindings UI while not taking input
+                        overlays.switch_to_set(&mut app, None, false);
+
+                        input_source.open_bindings(&mut input_mgr);
                     }
                 },
                 #[cfg(feature = "openxr")]
@@ -280,7 +321,7 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                 .enqueue(TaskType::Overlay(OverlayTask::ToggleDashboard));
         }
 
-        overlays.values_mut().for_each(|o| o.config.tick(&mut app));
+        overlays.tick(&mut app);
 
         playspace.update(&mut chaperone_mgr, &mut overlays, &mut app);
 
@@ -288,7 +329,9 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
 
         let haptics = interact(&mut overlays, &mut app, &mut current_lines);
         for (idx, haptics) in haptics.iter().enumerate() {
-            if let Some(haptics) = haptics {
+            if let Some(haptics) = haptics
+                && !app.input_state.pointers[idx].handsfree
+            {
                 input_source.haptics(&mut input_mgr, idx, haptics);
             }
         }
@@ -325,7 +368,10 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
         log::trace!("Rendering frame");
 
         for o in overlays.values_mut() {
-            if o.config.active_state.is_some() {
+            if o.data.visible {
+                if !(dashboard_hidden || o.data.always_visible) {
+                    continue;
+                }
                 let ShouldRender::Should = o.should_render(&mut app)? else {
                     continue;
                 };
@@ -333,19 +379,22 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
                 let tgt = RenderTarget {
                     views: smallvec![o.ensure_staging_image(&mut app, meta.extent)?],
                 };
-                let mut rdr = RenderResources::new(app.gfx.clone(), tgt, &meta)?;
+                let mut rdr = RenderResources::new(&app.gfx_extras.gfx_pool, tgt, &meta)?;
                 o.render(&mut app, &mut rdr)?;
                 o.data.image_dirty = true;
-                futures.execute_results(rdr.end()?)?;
+                futures.add(rdr.end_with_layout(wgui::gfx::ImageLayout::TransferSrc)?);
             }
         }
 
         log::trace!("Rendering overlays");
         futures.wait()?;
 
-        overlays
-            .values_mut()
-            .for_each(|o| o.after_render(universe.clone(), &mut overlay_mgr, &app.gfx));
+        overlays.values_mut().for_each(|o| {
+            if !(dashboard_hidden || o.data.always_visible) {
+                return;
+            }
+            o.after_render(universe.clone(), &mut overlay_mgr, &app.gfx);
+        });
 
         lines.reset();
 
@@ -363,6 +412,9 @@ pub fn openvr_run(args: &Args, params: RunParams) -> Result<(), BackendError> {
 
     log::warn!("OpenVR shutdown");
     unsafe { context.shutdown() };
+
+    // stop capture threads before vulkan shutdown
+    drop(overlays);
 
     Ok(())
 }

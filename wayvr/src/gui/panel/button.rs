@@ -244,7 +244,7 @@ pub(super) fn setup_custom_button<S: 'static>(
                                     template_name: template_name.clone(),
                                     template_params: template_params.clone(),
                                 },
-                                position: data.metadata.get_mouse_pos_absolute().unwrap(), //want panic
+                                position: data.metadata.get_mouse_pos_absolute().unwrap().into(), // want panic
                             });
                             Ok(EventResult::Consumed)
                         }
@@ -625,12 +625,12 @@ pub(super) fn setup_custom_button<S: 'static>(
                         )
                         .with_timeout(1.0)
                         .with_lerp_amount(1.0)
+                        .with_animate(false)
                         .with_sound(i == 0)
                         .submit_at(app, now + Duration::from_secs(i as _));
                     }
 
-                    app.audio_sample_player
-                        .play_sample(&mut app.audio_system, "fix_floor");
+                    app.audio.play_sample("fix_floor");
 
                     let deadline = now + Duration::from_secs(duration_secs);
 

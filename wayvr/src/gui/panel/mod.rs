@@ -6,7 +6,8 @@ use crate::{
     state::AppState,
     subsystem::hid::WheelDelta,
     windowing::backend::{
-        FrameMeta, OverlayBackend, OverlayEventData, RenderResources, ShouldRender, ui_transform,
+        FrameMeta, OverlayBackend, OverlayEventData, OverlayLifetimeUpdate, RenderResources,
+        ShouldRender, ui_transform,
     },
 };
 use anyhow::Context;
@@ -16,7 +17,7 @@ use idmap::IdMap;
 use label::setup_custom_label;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use wgui::{
-    assets::AssetPath,
+    assets::AssetPathRef,
     components::{
         button::ComponentButton, checkbox::ComponentCheckbox, radio_group::ComponentRadioGroup,
         slider::ComponentSlider,
@@ -31,7 +32,7 @@ use wgui::{
     i18n::Translation,
     layout::{Layout, LayoutParams, LayoutTask, LayoutUpdateParams, WidgetID},
     parser::{self, CustomAttribsInfoOwned, Fetchable, ParseDocumentExtra, ParserState},
-    renderer_vk::{context::Context as WguiContext, text::custom_glyph::CustomGlyphData},
+    renderer::{context::Context as WguiContext, text::custom_glyph::CustomGlyphData},
     widget::{
         EventResult, image::WidgetImage, label::WidgetLabel, rectangle::WidgetRectangle,
         sprite::WidgetSprite,
@@ -51,6 +52,7 @@ const DEFAULT_MAX_SIZE: f32 = 2048.0;
 
 pub type OnNotifyFunc<S> =
     Box<dyn Fn(&mut GuiPanel<S>, &mut AppState, OverlayEventData) -> anyhow::Result<()>>;
+pub type OnLifetimeUpdateFunc<S> = Box<dyn FnMut(&mut GuiPanel<S>, OverlayLifetimeUpdate)>;
 
 pub struct GuiPanel<S> {
     pub layout: Layout,
@@ -60,6 +62,7 @@ pub struct GuiPanel<S> {
     pub max_size: Vec2,
     pub gui_scale: f32,
     pub on_notify: Option<OnNotifyFunc<S>>,
+    pub on_lifetime_update: Option<OnLifetimeUpdateFunc<S>>,
     pub initialized: bool,
     pub doc_extra: Option<ParseDocumentExtra>,
     pub extra_attribs: IdMap<BackendAttrib, BackendAttribValue>,
@@ -129,9 +132,12 @@ impl<S: 'static> GuiPanel<S> {
         let doc_params = wgui::parser::ParseDocumentParams {
             globals: app.wgui_globals.clone(),
             path: if params.external_xml {
-                AssetPath::File(path)
+                AssetPathRef::File(path)
             } else {
-                AssetPath::FileOrBuiltIn(path)
+                AssetPathRef::FileOrBuiltIn {
+                    path,
+                    fallback: None,
+                }
             },
             extra: wgui::parser::ParseDocumentExtra {
                 on_custom_attribs: Some(on_custom_attrib_inner.clone()),
@@ -176,6 +182,7 @@ impl<S: 'static> GuiPanel<S> {
             timers: vec![],
             interaction_transform: None,
             on_notify: None,
+            on_lifetime_update: None,
             gui_scale: params.gui_scale,
             initialized: false,
             has_focus: [false, false],
@@ -282,6 +289,14 @@ impl<S: 'static> OverlayBackend for GuiPanel<S> {
         Ok(())
     }
 
+    fn on_lifetime_update(&mut self, update: OverlayLifetimeUpdate) {
+        let Some(mut callback) = self.on_lifetime_update.take() else {
+            return;
+        };
+        callback(self, update);
+        self.on_lifetime_update = Some(callback);
+    }
+
     fn should_render(&mut self, app: &mut AppState) -> anyhow::Result<ShouldRender> {
         //TODO: this only executes one timer event per frame
         if let Some(signal) = self.timers.iter_mut().find_map(GuiTimer::check_tick) {
@@ -294,6 +309,8 @@ impl<S: 'static> OverlayBackend for GuiPanel<S> {
         while self.timestep.on_tick() {
             self.layout.tick()?;
         }
+
+        self.update_layout(app)?;
 
         if self.layout.content_size.x * self.layout.content_size.y == 0.0 {
             log::trace!("Unable to render: content size 0");
@@ -462,21 +479,21 @@ impl<S: 'static> OverlayBackend for GuiPanel<S> {
 fn log_missing_attrib(parser_state: &ParserState, tag_name: &str, attrib: &str) {
     log::warn!(
         "{:?}: <{tag_name}> is missing \"{attrib}\"",
-        parser_state.path.get_path_buf().display()
+        parser_state.xml_path.get_path().display()
     );
 }
 
 fn log_invalid_attrib(parser_state: &ParserState, tag_name: &str, attrib: &str, value: &str) {
     log::warn!(
         "{:?}: <{tag_name}> value for \"{attrib}\" is invalid: {value}",
-        parser_state.path.get_path_buf().display()
+        parser_state.xml_path.get_path().display()
     );
 }
 
 fn log_cmd_missing_arg(parser_state: &ParserState, tag_name: &str, attrib: &str, command: &str) {
     log::warn!(
         "{:?}: <{tag_name}> \"{attrib}\": \"{command}\" has missing arguments",
-        parser_state.path.get_path_buf().display()
+        parser_state.xml_path.get_path().display()
     );
 }
 
@@ -489,7 +506,7 @@ fn log_cmd_invalid_arg(
 ) {
     log::warn!(
         "{:?}: <{tag_name}> \"{attrib}\": \"{command}\" has invalid argument: {arg}",
-        parser_state.path.get_path_buf().display()
+        parser_state.xml_path.get_path().display()
     );
 }
 
@@ -521,7 +538,7 @@ pub fn apply_custom_command<T>(
             if let Ok(pair) = panel.parser_state.fetch_widget(com.state, element) {
                 let data = CustomGlyphData::from_assets(
                     &app.wgui_globals,
-                    wgui::assets::AssetPath::File(path),
+                    wgui::assets::AssetPathRef::File(path),
                 )
                 .context("Could not load content from supplied path.")?;
 

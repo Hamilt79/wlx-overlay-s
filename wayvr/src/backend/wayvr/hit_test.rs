@@ -1,27 +1,22 @@
 use glam::{Affine2, Vec2};
 use smithay::{
-    desktop::PopupManager,
+    desktop::{PopupKind, PopupManager},
     reexports::wayland_server::{Resource, backend::ObjectId, protocol::wl_surface::WlSurface},
     utils::{Logical, Point},
-    wayland::{
-        compositor::{
-            SUBSURFACE_ROLE, SubsurfaceCachedState, SurfaceAttributes, TraversalAction,
-            with_states, with_surface_tree_upward,
-        },
-        shell::xdg::XdgPopupSurfaceData,
+    wayland::compositor::{
+        SUBSURFACE_ROLE, SubsurfaceCachedState, SurfaceAttributes, TraversalAction, with_states,
+        with_surface_tree_upward,
     },
 };
 use std::{ops::RangeInclusive, rc::Rc, sync::Arc};
-use vulkano::image::view::ImageView;
+use wgui::gfx::ImageView;
 
-use crate::graphics::ExtentExt;
-
-use crate::backend::input::PointerHit;
+use crate::{
+    backend::input::PointerHit,
+    windowing::{BAR_SIZE, BORDER_SIZE},
+};
 
 use super::SurfaceBufWithImage;
-
-pub const BORDER_SIZE: u32 = 5;
-pub const BAR_SIZE: u32 = 48;
 
 #[derive(Clone)]
 pub struct PopupRoot {
@@ -36,6 +31,9 @@ pub struct RenderedSurface {
     pub image: Arc<ImageView>,
     pub pos: Vec2,
     pub size: Vec2,
+    pub has_alpha: bool,
+    /// normalized source rect in backing wl_buffer
+    pub source_uv: [f32; 4],
 }
 
 #[derive(Clone)]
@@ -208,15 +206,17 @@ pub fn collect_rendered_surface_tree_at(
             let pos = *parent_pos + surface_location(states);
 
             if let Some(surf) = SurfaceBufWithImage::get_from_surface(states) {
-                let extent = surf.image.extent_f32();
-                let scale = surf.scale.max(1) as f32;
+                let logical_size = surf.logical_size(states);
+                let source_uv = surf.source_uv(states);
 
                 out.push(RenderedSurface {
                     surface: surface.clone(),
                     surface_id: surface.id(),
                     image: surf.image,
                     pos: Vec2::new(pos.x as f32, pos.y as f32),
-                    size: Vec2::new(extent[0] / scale, extent[1] / scale),
+                    size: Vec2::new(logical_size.w as f32, logical_size.h as f32),
+                    has_alpha: surf.has_alpha,
+                    source_uv,
                 });
             }
         },
@@ -237,7 +237,6 @@ fn surface_accepts_input(surface: &RenderedSurface, global_pos: Vec2) -> bool {
         return false;
     }
 
-    #[allow(clippy::significant_drop_tightening)]
     with_states(&surface.surface, |states| {
         let mut guard = states.cached_state.get::<SurfaceAttributes>();
         let attrs = guard.current();
@@ -253,7 +252,6 @@ fn surface_accepts_input(surface: &RenderedSurface, global_pos: Vec2) -> bool {
     })
 }
 
-#[allow(clippy::significant_drop_tightening)]
 fn surface_accepts_input_states(
     states: &smithay::wayland::compositor::SurfaceData,
     local: Vec2,
@@ -274,10 +272,8 @@ fn surface_accepts_input_states(
 
     // fallback for normal rendered surfaces
     if let Some(surf) = SurfaceBufWithImage::get_from_surface(states) {
-        let extent = surf.image.extent_f32();
-        let scale = surf.scale.max(1) as f32;
-
-        return local.x < extent[0] / scale && local.y < extent[1] / scale;
+        let size = surf.logical_size(states);
+        return local.x < size.w as f32 && local.y < size.h as f32;
     }
 
     false
@@ -328,11 +324,20 @@ pub fn rendered_surfaces_dirty(old: &[RenderedSurface], new: &[RenderedSurface])
         a.surface_id != b.surface_id
             || a.pos != b.pos
             || a.size != b.size
-            || *a.image.image() != *b.image.image()
+            || a.has_alpha != b.has_alpha
+            || a.source_uv != b.source_uv
+            || !Arc::ptr_eq(a.image.image(), b.image.image())
     })
 }
 
-pub fn compute_transforms(inner_extent: [u32; 2]) -> (Affine2, RangeInclusive<f32>) {
+pub fn compute_transforms(
+    inner_extent: [u32; 2],
+    server_side_decorations: bool,
+) -> (Affine2, RangeInclusive<f32>) {
+    if !server_side_decorations {
+        return (Affine2::IDENTITY, 0.0..=1.0);
+    }
+
     let ix = inner_extent[0].max(1) as f32;
     let iy = inner_extent[1].max(1) as f32;
 
@@ -359,26 +364,23 @@ pub fn build_hit_context(
     toplevel: &WlSurface,
     _popup_manager: &PopupManager,
     inner_extent: [u32; 2],
+    server_side_decorations: bool,
 ) -> WvrHitContext {
-    let (mouse_transform, uv_range) = compute_transforms(inner_extent);
-    let panel_height = BORDER_SIZE * 2 + BAR_SIZE;
+    let (mouse_transform, uv_range) = compute_transforms(inner_extent, server_side_decorations);
+    let panel_height = if server_side_decorations {
+        BORDER_SIZE * 2 + BAR_SIZE
+    } else {
+        0
+    };
 
     let surfaces = collect_rendered_surface_tree(toplevel);
 
     let mut popup_roots = Vec::new();
 
     for (popup, point) in PopupManager::popups_for_surface(toplevel) {
-        let configured = with_states(popup.wl_surface(), |states| {
-            states
-                .data_map
-                .get::<XdgPopupSurfaceData>()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .configured
-        });
-
-        if !configured {
+        if let PopupKind::Xdg(popup) = &popup
+            && popup.with_committed_state(|state| state.is_none())
+        {
             continue;
         }
 

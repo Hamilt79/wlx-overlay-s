@@ -100,7 +100,10 @@
 			"RIGHT": "Derecha",
 			"COMPONENT": "Tipo de accionamiento",
 			"SUBPATH": "Control a accionar",
-			"THRESHOLD": "Activar al superar el valor superior\nDesactivar al caer bajo el valor inferior"
+			"THRESHOLD": "Activar al superar el valor superior\nDesactivar al caer bajo el valor inferior",
+			"CHORD": "Acorde",
+			"CHORD_ADD_INPUT": "Añadir entrada al acorde",
+			"CHORD_INPUT_HAND": "Mano de entrada"
 		},
 		"BROWSE_ONLINE_CATALOG": "Explorar catálogo en línea...",
 		"BROWSE_SKYMAPS": "Explorar skymaps",
@@ -139,8 +142,6 @@
 		"HANDSFREE_POINTER_HELP": "Entrada a usar cuando no haya controladores de movimiento.\nPinza izquierda para agarrar, derecha para hacer clic.",
 		"HANDSFREE_ALT_TAB": "Apuntado del selector de apps",
 		"HANDSFREE_ALT_TAB_HELP": "Mantén presionado Super+X, apunta a la ventana deseada y suelta para cambiar el foco.",
-		"HIDE_GRAB_HELP": "Ocultar ayuda de agarre",
-		"HIDE_USERNAME": "Ocultar nombre de usuario",
 		"INPUT_EMULATION_METHOD": "Método de emulación de entrada",
 		"INPUT_EMULATION_METHOD_HELP": "Prueba a cambiar esto si el ratón o\nel teclado no responden.",
 		"INPUT_CAPTURE_METHOD": "Método de captura de entrada",
@@ -156,7 +157,6 @@
 		"LEFT_HANDED_MOUSE": "Mouse para zurdos",
 		"LEFT_HANDED_MOUSE_HELP": "Úsalo si los botones del ratón están invertidos",
 		"LONG_PRESS_DURATION": "Duración de pulsación larga",
-		"LOOK_AND_FEEL": "Apariencia",
 		"MISC": "Diversos",
 		"NOTIFICATIONS_ENABLED": "Habilitar notificaciones",
 		"NOTIFICATIONS_SOUND_ENABLED": "Sonidos de notificación",
@@ -198,8 +198,6 @@
 		"SAVE_PLAYSPACE_CENTER_HELP": "Usa el espacio de juego actual para el comando de reiniciar espacio de juego.",
 		"RESET_PLAYSPACE_CENTER": "Reiniciar centro del espacio de juego",
 		"RESET_PLAYSPACE_CENTER_HELP": "Restablece el centro del espacio de juego definido previamente.",
-		"RESTART_SOFTWARE": "Reiniciar software",
-		"RESTART_SOFTWARE_HELP": "Aplicar ajustes que requieren reiniciar",
 		"ROUND_MULTIPLIER": "Redondeo de bordes de la UI",
 		"SCREEN_RENDER_DOWN": "Renderizar pantalla a resolución menor",
 		"SCREEN_RENDER_DOWN_HELP": "Ayuda con el aliasing en pantallas de alta resolución",
@@ -209,7 +207,6 @@
 		"SNAP_ANGLE_DEG_HELP": "Las ventanas agarradas se ajustan a este ángulo en los ejes de cabeceo y balanceo.",
 		"ENABLE_WATCH": "Habilitar reloj",
 		"SETS_ON_WATCH": "Sets en el reloj",
-		"SHOW_WELCOME_SCREEN": "Mostrar pantalla de bienvenida",
 		"SKYBOX": "Skymap",
 		"SKYMAP_ALREADY_DOWNLOADED": "Este skymap ya está descargado. Selecciona la acción deseada.",
 		"SPACE_DRAG": "Espacio de juego",
@@ -253,7 +250,32 @@
 		"STATISTICS": "Estadísticas",
 		"ROTATIONS": "Rotaciones del HMD",
 		"SESSION_TIME": "Tiempo de sesión",
-		"LENS_SEPARATION_MM": "Separación de lentes (mm)"
+		"LENS_SEPARATION_MM": "Separación de lentes (mm)",
+		"MIDDLE_GRABS_SINGLE": "El modificador de clic central agarra objetos individuales",
+		"MIDDLE_GRABS_SINGLE_HELP": "Al agarrar con el modificador de clic central (láser púrpura),\nse agarrarán overlays individuales y no el set completo",
+		"DIAGNOSTICS_REASON": {
+			"PACTL": "Necesario para el control de altavoces/micrófono y el cambio de tarjeta de audio",
+			"CAGE": "Recomendado en caso de incompatibilidad con algunas aplicaciones X11 (Modo de compatibilidad)",
+			"XWAYLAND_SATELLITE": "Recomendado si quieres ejecutar aplicaciones X11 (Xwayland) en modo nativo",
+			"XDG_OPEN": "Necesario para abrir URLs o juegos de Steam"
+		},
+		"DIAGNOSTICS": {
+			"CPU_ACCESSIBLE_VRAM": "VRAM accesible por CPU: {NUM} MiB",
+			"TITLE": "Diagnósticos",
+			"ENABLE_REBAR": "Activa [resizable bar] en la configuración de la BIOS para un rendimiento óptimo de VR"
+		},
+		"TUTORIAL": "Tutorial",
+		"RESTART_WAYVR": "Reiniciar WayVR",
+		"CLOSE_WAYVR": "Cerrar WayVR",
+		"SPEECH_TO_TEXT": "Dictado por voz",
+		"WHISPER_GPU_SELECT": "Seleccionar GPU",
+		"SHOW_USERNAME": "Mostrar nombre de usuario",
+		"SOUND": "Sonido",
+		"APPEARANCE": "Apariencia",
+		"OVERLAYS": "Superposiciones",
+		"SHOW_GRAB_HELP": "Mostrar ayuda de agarre",
+		"WATCH": "Reloj",
+		"VARIOUS": "Varios"
 	},
 	"APPLICATION_LAUNCHER": "Lanzador de aplicaciones",
 	"APPLICATION_STARTED": "Aplicación iniciada",
@@ -270,7 +292,8 @@
 		"SETTINGS": "Ajustes de audio",
 		"SPEAKERS": "Altavoces",
 		"SPEAKERS_SET_SUCCESSFULLY": "Altavoces configurados correctamente",
-		"VOLUME": "Volumen"
+		"VOLUME": "Volumen",
+		"SWITCH_TO_THIS_DEVICE": "Cambiar a este dispositivo"
 	},
 	"CLOSE_WINDOW": "Cerrar ventana",
 	"CREATION_DATE": "Fecha de creación",
@@ -295,8 +318,6 @@
 		"DOUBLE_PRESS_TO_TOGGLE": "Pulsa dos veces B (en Index) o Y (en Meta) para mostrar, recentrar u ocultar tu Set. Pruébalo ahora.",
 		"FEATURES_DOCUMENTATION": "Hay muchas otras funciones que vale la pena personalizar. Para más información, consulta la documentación en",
 		"FINISH_TUTORIAL": "Finalizar tutorial",
-		"GRAB_BOTH_HANDS": "Agarralo con ambas manos si quieres mover un overlay específico de tu set.",
-		"GRAB_ONE_HAND": "Agarralo con una mano para mover tu set.",
 		"GREETING": "¡Hola!",
 		"GUIDE_INTRO": "Déjanos guiarte en tus primeros pasos.",
 		"LASER_COLORS": "Colores del láser",
@@ -311,7 +332,11 @@
 		"RIGHT_CLICK_MODE_ORANGE_LASER": "Modo clic derecho: Láser naranja",
 		"THANKS_FOR_INSTALLING": "¡Gracias por instalar WayVR!",
 		"WATCH": "Reloj",
-		"WORKING_SET": "Set actual"
+		"WORKING_SET": "Set actual",
+		"SHOWHIDE_TOGGLE_HELP": "Para mostrar, ocultar o recentrar tu espacio de trabajo virtual:\nFrame: View+LB,\nIndex: Pulsa dos veces B,\nMeta: Pulsa dos veces Y.\nPruébalo ahora.",
+		"GRAB_KBD": "Agarra el teclado para mover tu Set.",
+		"GRAB_OVERLAY": "Agarra cualquier otro elemento para moverlo de forma independiente.",
+		"SHOW_HIDE_RECENTER": "Mostrar/Ocultar/Recentrar"
 	},
 	"DOWNLOAD_AGAIN": "Descargar de nuevo",
 	"DOWNLOADING_FILE": "Descargando archivo...",
@@ -355,5 +380,18 @@
 	"ADD_TO_FAVOURITES": "Añadir a aplicaciones fijadas",
 	"ADD_TO_FAVOURITES_HINT": "Guardar ajuste y fijarlo al cajón de aplicaciones",
 	"REMOVE_FROM_FAVOURITES": "Quitar de aplicaciones fijadas",
-	"EMPTY": "Vacío"
+	"EMPTY": "Vacío",
+	"INSTALLED": "Instalado",
+	"NOT_INSTALLED": "No instalado",
+	"POWER_OPTIONS": {
+		"TITLE": "Opciones de energía",
+		"SHUTDOWN": "Apagar",
+		"SUSPEND": "Suspender",
+		"SHUTDOWN_ARE_YOU_SURE": "¿Seguro que quieres apagar el ordenador?",
+		"NOT_SUPPORTED": "Las opciones de energía requieren systemd o elogind.",
+		"SUSPEND_ARE_YOU_SURE": "¿Estás seguro de que quieres suspender el equipo?"
+	},
+	"YES": "Sí",
+	"NO": "No",
+	"RESET_SPACE_DRAG": "Restablecer arrastre del espacio de juego"
 }

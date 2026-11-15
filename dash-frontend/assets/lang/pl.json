@@ -100,7 +100,10 @@
 			"RIGHT": "Prawy",
 			"COMPONENT": "Typ aktywacji",
 			"SUBPATH": "Aktywujący sterownik",
-			"THRESHOLD": "Aktywuj powyżej górnej wartości\nDeaktywuj poniżej dolnej wartości"
+			"THRESHOLD": "Aktywuj powyżej górnej wartości\nDeaktywuj poniżej dolnej wartości",
+			"CHORD": "Akord",
+			"CHORD_ADD_INPUT": "Dodaj wejście do akordu",
+			"CHORD_INPUT_HAND": "Ręka sterująca"
 		},
 		"BROWSE_ONLINE_CATALOG": "Przeglądaj katalog online...",
 		"BROWSE_SKYMAPS": "Przeglądaj skymapy",
@@ -139,8 +142,6 @@
 		"HANDSFREE_POINTER_HELP": "Metoda sterowania, gdy kontrolery ruchu są niedostępne.\nLewy chwyt to przeciąganie, prawy to kliknięcie.",
 		"HANDSFREE_ALT_TAB": "Kierowanie przełącznikiem aplikacji",
 		"HANDSFREE_ALT_TAB_HELP": "Przytrzymaj Super+X, wyceluj w wybrane okno, a następnie puść, aby zmienić focus.",
-		"HIDE_GRAB_HELP": "Ukryj pomoc chwytania",
-		"HIDE_USERNAME": "Ukryj nazwę użytkownika",
 		"INPUT_EMULATION_METHOD": "Metoda emulacji wejścia",
 		"INPUT_EMULATION_METHOD_HELP": "Zmień tę opcję, jeśli wejście z myszy lub \nklawiatury nie jest rejestrowane.",
 		"INPUT_CAPTURE_METHOD": "Metoda przechwytywania wejścia",
@@ -156,7 +157,6 @@
 		"LEFT_HANDED_MOUSE": "Mysz dla leworęcznych",
 		"LEFT_HANDED_MOUSE_HELP": "Użyj, jeśli przyciski myszy są zamienione",
 		"LONG_PRESS_DURATION": "Czas przytrzymania",
-		"LOOK_AND_FEEL": "Wygląd i styl",
 		"MISC": "Różnorodne",
 		"NOTIFICATIONS_ENABLED": "Włącz powiadomienia",
 		"NOTIFICATIONS_SOUND_ENABLED": "Dźwięki powiadomień",
@@ -198,8 +198,6 @@
 		"SAVE_PLAYSPACE_CENTER_HELP": "Użyj aktualnej przestrzeni gry dla przypisania resetowania przestrzeni.",
 		"RESET_PLAYSPACE_CENTER": "Zresetuj centrum przestrzeni gry",
 		"RESET_PLAYSPACE_CENTER_HELP": "Resetuj aktualny środek przestrzeni gry.",
-		"RESTART_SOFTWARE": "Uruchom ponownie program",
-		"RESTART_SOFTWARE_HELP": "Zastosuj ustawienia wymagające restartu",
 		"ROUND_MULTIPLIER": "Zaokrąglenie krawędzi UI",
 		"SCREEN_RENDER_DOWN": "Renderuj ekran w niższej rozdzielczości",
 		"SCREEN_RENDER_DOWN_HELP": "Pomaga zredukować aliasing na ekranach o wysokiej rozdzielczości",
@@ -209,7 +207,6 @@
 		"SNAP_ANGLE_DEG_HELP": "Chwycone okna przyciągają się do tego kąta na osi pochylenia i obrotu.",
 		"ENABLE_WATCH": "Włącz zegarek",
 		"SETS_ON_WATCH": "Zestawy na zegarku",
-		"SHOW_WELCOME_SCREEN": "Pokaż ekran powitalny",
 		"SKYBOX": "Skymap",
 		"SKYMAP_ALREADY_DOWNLOADED": "Ta skymapa jest już pobrana. Wybierz żądaną akcję.",
 		"SPACE_DRAG": "Przestrzeń gry",
@@ -253,7 +250,32 @@
 		"STATISTICS": "Statystyki",
 		"ROTATIONS": "Obroty HMD",
 		"SESSION_TIME": "Czas sesji",
-		"LENS_SEPARATION_MM": "Rozstaw soczewek (mm)"
+		"LENS_SEPARATION_MM": "Rozstaw soczewek (mm)",
+		"MIDDLE_GRABS_SINGLE": "Modyfikator środkowego przycisku chwyta pojedyncze obiekty",
+		"MIDDLE_GRABS_SINGLE_HELP": "Chwytanie z modyfikatorem środkowego przycisku myszy (fioletowy laser)\npochwyci pojedyncze nakładki, a nie cały zestaw",
+		"DIAGNOSTICS_REASON": {
+			"PACTL": "Wymagane do sterowania głośnikami/mikrofonem i przełączania kart dźwiękowych",
+			"CAGE": "Zalecane w przypadku niekompatybilności z niektórymi aplikacjami X11 (tryb kompatybilności)",
+			"XWAYLAND_SATELLITE": "Zalecane, jeśli chcesz uruchamiać aplikacje X11 (Xwayland) w trybie natywnym",
+			"XDG_OPEN": "Wymagane do otwierania linków URL lub gier Steam"
+		},
+		"DIAGNOSTICS": {
+			"CPU_ACCESSIBLE_VRAM": "VRAM dostępny dla CPU: {NUM} MiB",
+			"TITLE": "Diagnostyka",
+			"ENABLE_REBAR": "Włącz resizable BAR w ustawieniach BIOS, aby uzyskać optymalną wydajność VR"
+		},
+		"TUTORIAL": "Samouczek",
+		"RESTART_WAYVR": "Zrestartuj WayVR",
+		"CLOSE_WAYVR": "Zamknij WayVR",
+		"SPEECH_TO_TEXT": "Zamiana mowy na tekst",
+		"WHISPER_GPU_SELECT": "Wybierz GPU",
+		"SHOW_USERNAME": "Pokaż nazwę użytkownika",
+		"SOUND": "Dźwięk",
+		"APPEARANCE": "Wygląd",
+		"OVERLAYS": "Nakładki",
+		"SHOW_GRAB_HELP": "Pokaż pomoc chwytania",
+		"WATCH": "Zegarek",
+		"VARIOUS": "Różne"
 	},
 	"APPLICATION_LAUNCHER": "Launcher aplikacji",
 	"APPLICATION_STARTED": "Uruchomiono aplikację",
@@ -270,7 +292,8 @@
 		"SETTINGS": "Ustawienia dźwięku",
 		"SPEAKERS": "Głośniki",
 		"SPEAKERS_SET_SUCCESSFULLY": "Głośniki ustawione pomyślnie",
-		"VOLUME": "Głośność"
+		"VOLUME": "Głośność",
+		"SWITCH_TO_THIS_DEVICE": "Przełącz na to urządzenie"
 	},
 	"CLOSE_WINDOW": "Zamknij okno",
 	"CREATION_DATE": "Data utworzenia",
@@ -295,8 +318,6 @@
 		"DOUBLE_PRESS_TO_TOGGLE": "Dwukrotnie naciśnij B (na Index) lub Y (na Meta), aby wyświetlić, wycentrować lub ukryć swój zestaw. Wypróbuj teraz.",
 		"FEATURES_DOCUMENTATION": "Istnieje wiele innych funkcji wartych dostosowania. Więcej informacji znajdziesz w dokumentacji pod adresem",
 		"FINISH_TUTORIAL": "Zakończ samouczek",
-		"GRAB_BOTH_HANDS": "Chwyć oburącz, aby przesunąć konkretny element zestawu.",
-		"GRAB_ONE_HAND": "Chwyć go jedną ręką, aby przesunąć zestaw.",
 		"GREETING": "Cześć!",
 		"GUIDE_INTRO": "Przeprowadźmy Cię przez pierwsze kroki.",
 		"LASER_COLORS": "Kolory laserów",
@@ -311,7 +332,11 @@
 		"RIGHT_CLICK_MODE_ORANGE_LASER": "Tryb prawego kliknięcia: Pomarańczowy laser",
 		"THANKS_FOR_INSTALLING": "Dzięki za zainstalowanie WayVR!",
 		"WATCH": "Zegarek",
-		"WORKING_SET": "Aktywny zestaw"
+		"WORKING_SET": "Aktywny zestaw",
+		"SHOWHIDE_TOGGLE_HELP": "Aby wyświetlić, ukryć lub wycentrować obszar roboczy:\nFrame: View+LB,\nIndex: Dwukrotne naciśnięcie B,\nMeta: Dwukrotne naciśnięcie Y.\nWypróbuj teraz.",
+		"GRAB_KBD": "Chwyć klawiaturę, aby przenieść zestaw.",
+		"GRAB_OVERLAY": "Chwyć dowolny inny element, aby przesuwać go niezależnie.",
+		"SHOW_HIDE_RECENTER": "Pokaż/Ukryj/Wycentruj"
 	},
 	"DOWNLOAD_AGAIN": "Pobierz ponownie",
 	"DOWNLOADING_FILE": "Pobieranie pliku...",
@@ -355,5 +380,18 @@
 	"ADD_TO_FAVOURITES": "Przypnij aplikację",
 	"ADD_TO_FAVOURITES_HINT": "Zapisz preset i przypnij go do szuflady aplikacji",
 	"REMOVE_FROM_FAVOURITES": "Usuń z przypiętych aplikacji",
-	"EMPTY": "Puste"
+	"EMPTY": "Puste",
+	"INSTALLED": "Zainstalowano",
+	"NOT_INSTALLED": "Nie zainstalowano",
+	"POWER_OPTIONS": {
+		"TITLE": "Opcje zasilania",
+		"SHUTDOWN": "Wyłącz",
+		"SUSPEND": "Uśpij",
+		"SHUTDOWN_ARE_YOU_SURE": "Czy na pewno chcesz wyłączyć komputer?",
+		"NOT_SUPPORTED": "Opcje zasilania wymagają systemd lub elogind.",
+		"SUSPEND_ARE_YOU_SURE": "Czy na pewno chcesz uśpić komputer?"
+	},
+	"YES": "Tak",
+	"NO": "Nie",
+	"RESET_SPACE_DRAG": "Resetuj przesunięcie przestrzeni gry"
 }

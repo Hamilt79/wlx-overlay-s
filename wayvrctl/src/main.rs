@@ -11,13 +11,14 @@ use wayvr_ipc::{
     client::WayVRClient,
     ipc,
     packet_client::{self, PositionMode},
-    packet_server::{WvrProcessHandle, WvrWindowHandle},
+    packet_server::WvrProcessHandle,
 };
 
 use crate::helper::{
     WayVRClientState, wlr_input_capture, wlx_device_haptics, wlx_handsfree, wlx_input_state,
-    wlx_panel_modify, wlx_show_hide, wlx_switch_set, wvr_process_get, wvr_process_launch,
-    wvr_process_list, wvr_process_terminate, wvr_window_list, wvr_window_set_visible,
+    wlx_overlay_list, wlx_overlay_set_visible, wlx_panel_modify, wlx_show_hide, wlx_switch_set,
+    wlx_window_attrib_get, wlx_window_attrib_set, wlx_window_state_get, wlx_window_state_set,
+    wvr_process_get, wvr_process_launch, wvr_process_list, wvr_process_terminate,
 };
 
 mod helper;
@@ -101,17 +102,48 @@ async fn run_once(state: &mut WayVRClientState, args: Args) -> anyhow::Result<()
         Subcommands::InputState => {
             wlx_input_state(state).await;
         }
-        Subcommands::WindowList => {
-            wvr_window_list(state).await;
+        Subcommands::WindowList { visible, hidden } => {
+            // no filter: list both visible and hidden overlays
+            let (visible, hidden) = match (visible, hidden) {
+                (false, false) => (true, true),
+                _ => (visible, hidden),
+            };
+            wlx_overlay_list(state, visible, hidden).await;
         }
         Subcommands::WindowSetVisible {
-            handle,
+            overlay,
             visible_0_or_1,
         } => {
-            let handle =
-                serde_json::from_str::<WvrWindowHandle>(&handle).context("Invalid handle")?;
-            wvr_window_set_visible(state, handle, visible_0_or_1 != 0).await;
+            wlx_overlay_set_visible(state, overlay, visible_0_or_1 != 0).await;
         }
+        Subcommands::WindowState { overlay, command } => match command {
+            WindowStateCommand::Get { what } => {
+                wlx_window_state_get(state, overlay, what.into()).await;
+            }
+            WindowStateCommand::Set { what, value, lerp } => {
+                let value = parse_window_state_value(what, &value, lerp).with_context(|| {
+                    format!(
+                        "Invalid value '{value}' for '{}'",
+                        window_state_field_name(what)
+                    )
+                })?;
+                wlx_window_state_set(state, overlay, what.into(), value).await;
+            }
+        },
+        Subcommands::WindowAttrib { overlay, command } => match command {
+            WindowAttribCommand::Get { attrib } => {
+                wlx_window_attrib_get(state, overlay, attrib.into()).await;
+            }
+            WindowAttribCommand::Set { attrib, value } => {
+                let value = parse_window_attrib_value(attrib, &value).with_context(|| {
+                    format!(
+                        "Invalid value '{value}' for '{}'",
+                        window_attrib_name(attrib)
+                    )
+                })?;
+                wlx_window_attrib_set(state, overlay, attrib.into(), value).await?;
+            }
+        },
         Subcommands::ProcessGet { handle } => {
             let handle =
                 serde_json::from_str::<WvrProcessHandle>(&handle).context("Invalid handle")?;
@@ -125,13 +157,12 @@ async fn run_once(state: &mut WayVRClientState, args: Args) -> anyhow::Result<()
             wvr_process_terminate(state, handle).await;
         }
         Subcommands::ProcessLaunch {
-            exec,
             name,
             env,
             resolution,
             pos,
             icon,
-            args,
+            command,
         } => {
             let env = env.split(",").map(|s| s.to_string()).collect::<Vec<_>>();
             let resolution = resolution
@@ -149,13 +180,12 @@ async fn run_once(state: &mut WayVRClientState, args: Args) -> anyhow::Result<()
 
             wvr_process_launch(
                 state,
-                exec,
+                command,
                 name,
                 env,
                 resolution,
                 pos_mode,
                 icon,
-                args,
                 HashMap::new(),
             )
             .await;
@@ -233,15 +263,36 @@ enum Subcommands {
     },
     /// Get the positions of HMD & controllers
     InputState,
-    /// List WayVR windows
-    WindowList,
-    /// Delete a WayVR display
-    // DisplaySetLayout skipped
-    /// Change the visibility of a window on a WayVR display
+    /// List WayVR overlays
+    WindowList {
+        /// Only list visible overlays
+        #[arg(long)]
+        visible: bool,
+        /// Only list hidden overlays
+        #[arg(long)]
+        hidden: bool,
+    },
+    /// Set the visibility of a WayVR overlay
     WindowSetVisible {
-        /// A JSON window handle returned by DisplayWindowList
-        handle: String,
+        /// The name of the overlay
+        overlay: String,
         visible_0_or_1: u8,
+    },
+    /// Get or set a window state property of an overlay
+    WindowState {
+        /// The name of the overlay
+        overlay: String,
+        /// Command to execute
+        #[command(subcommand)]
+        command: WindowStateCommand,
+    },
+    /// Get or set a window attribute of an overlay
+    WindowAttrib {
+        /// The name of the overlay
+        overlay: String,
+        /// Command to execute
+        #[command(subcommand)]
+        command: WindowAttribCommand,
     },
     /// Retrieve information about a WayVR-managed process
     ProcessGet {
@@ -263,17 +314,17 @@ enum Subcommands {
         /// Environment variables, separated by comma
         #[arg(short, long, default_value = "")]
         env: String,
-        /// Executable to run
-        exec: String,
-        #[arg(default_value = "1920x1080")]
+        #[arg(short, long, default_value = "1920x1080")]
         resolution: String,
         /// Default positioning
+        #[arg(short, long, default_value = "anchored")]
         pos: PosModeEnum,
         /// Absolute path to the app icon
+        #[arg(short, long, default_value = "")]
         icon: Option<String>,
-        /// Arguments to pass to executable
-        #[arg(default_value = "")]
-        args: String,
+        /// Executable and optional arguments
+        #[arg(required = true, num_args = 1..)]
+        command: Vec<String>,
     },
     /// Trigger haptics on the user's controller
     Haptics {
@@ -364,6 +415,220 @@ pub enum SubcommandHandsfree {
     Toggle { action: HandsfreeAction },
     /// Emulate a joystick scroll
     Scroll { amount: f32 },
+}
+
+#[derive(clap::Parser, Debug)]
+#[allow(clippy::enum_variant_names)]
+enum WindowStateCommand {
+    /// Get a window state property of an overlay
+    Get {
+        /// The property to read
+        what: WindowStateField,
+    },
+    /// Set a window state property of an overlay
+    Set {
+        /// The property to change
+        what: WindowStateField,
+        /// The value to set
+        value: String,
+        /// Lerp factor (0.0 to 1.0), used with follow_head / follow_hand positioning
+        #[arg(long)]
+        lerp: Option<f32>,
+    },
+}
+
+#[derive(clap::Parser, Debug)]
+#[allow(clippy::enum_variant_names)]
+enum WindowAttribCommand {
+    /// Get a window attribute of an overlay
+    Get {
+        /// The attribute to read
+        attrib: WindowAttrib,
+    },
+    /// Set a window attribute of an overlay
+    Set {
+        /// The attribute to change
+        attrib: WindowAttrib,
+        /// The value to set
+        value: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+#[value(rename_all = "snake_case")]
+enum WindowAttrib {
+    /// Stereo mode: none, left_right, right_left, top_bottom, bottom_top
+    Stereo,
+    /// Whether stereo content is rendered in full frame
+    StereoFullFrame,
+    /// Whether the mouse position is adjusted for stereo
+    StereoAdjustMouse,
+    /// Mouse transform: default, normal, rotated90, rotated180, rotated270, flipped, flipped90, flipped180, flipped270
+    MouseTransform,
+    /// Window size in pixels, for example: 1920x1080
+    WindowSize,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+#[value(rename_all = "snake_case")]
+enum WindowStateField {
+    /// Overlay opacity (0.1 to 1.0)
+    Alpha,
+    /// Use additive blending when alpha < 1.0
+    Additive,
+    /// Whether this overlay reacts to grab action
+    Grabbable,
+    /// Whether laser pointers hit or pass through this overlay
+    Interactable,
+    /// Overlay positioning: floating, anchored, static, follow_head, follow_hand_left, follow_hand_right
+    Positioning,
+    /// Screen curvature, 0 is disabled
+    Curvature,
+    /// Whether hovering this overlay will block inputs to other VR apps
+    #[value(alias = "block-input")]
+    BlockInput,
+    /// Whether the overlay billboards towards the HMD
+    #[value(alias = "align-to-hmd")]
+    AlignToHmd,
+    /// Whether the overlay is shown on all sets (unaffected by set switching)
+    Global,
+}
+
+fn window_state_field_name(field: WindowStateField) -> &'static str {
+    match field {
+        WindowStateField::Alpha => "alpha",
+        WindowStateField::Grabbable => "grabbable",
+        WindowStateField::Interactable => "interactable",
+        WindowStateField::Positioning => "positioning",
+        WindowStateField::Curvature => "curvature",
+        WindowStateField::Additive => "additive",
+        WindowStateField::BlockInput => "block_input",
+        WindowStateField::AlignToHmd => "align_to_hmd",
+        WindowStateField::Global => "global",
+    }
+}
+
+fn parse_window_state_value(
+    field: WindowStateField,
+    raw: &str,
+    lerp: Option<f32>,
+) -> anyhow::Result<packet_client::WlxWindowStateValue> {
+    use packet_client::WlxWindowStateValue as Value;
+
+    let parse_bool = |raw: &str| -> anyhow::Result<bool> {
+        match raw {
+            "0" | "false" | "off" => Ok(false),
+            "1" | "true" | "on" => Ok(true),
+            _ => anyhow::bail!("expected 0 or 1"),
+        }
+    };
+
+    Ok(match field {
+        WindowStateField::Alpha => {
+            let alpha = raw.parse::<f32>()?;
+            if !(0.1..=1.0).contains(&alpha) {
+                anyhow::bail!("expected a value between 0.1 and 1.0");
+            }
+            Value::Float(alpha)
+        }
+        WindowStateField::Grabbable => Value::Bool(parse_bool(raw)?),
+        WindowStateField::Interactable => Value::Bool(parse_bool(raw)?),
+        WindowStateField::Positioning => Value::Positioning(parse_positioning(raw, lerp)?),
+        WindowStateField::Curvature => Value::Float(raw.parse::<f32>()?),
+        WindowStateField::Additive => Value::Bool(parse_bool(raw)?),
+        WindowStateField::BlockInput => Value::Bool(parse_bool(raw)?),
+        WindowStateField::AlignToHmd => Value::Bool(parse_bool(raw)?),
+        WindowStateField::Global => Value::Bool(parse_bool(raw)?),
+    })
+}
+
+fn parse_positioning(
+    raw: &str,
+    lerp: Option<f32>,
+) -> anyhow::Result<packet_client::WlxPositioning> {
+    let lerp = lerp.unwrap_or(0.0);
+
+    Ok(match raw {
+        "floating" => packet_client::WlxPositioning::Floating,
+        "anchored" => packet_client::WlxPositioning::Anchored,
+        "static" => packet_client::WlxPositioning::Static,
+        "follow_head" | "follow-head" => packet_client::WlxPositioning::FollowHead { lerp },
+        "follow_hand_left" | "follow-hand-left" => packet_client::WlxPositioning::FollowHand {
+            hand: packet_client::WlxHand::Left,
+            lerp,
+        },
+        "follow_hand_right" | "follow-hand-right" => packet_client::WlxPositioning::FollowHand {
+            hand: packet_client::WlxHand::Right,
+            lerp,
+        },
+        _ => anyhow::bail!(
+            "expected floating, anchored, static, follow_head or follow_hand_<left|right>"
+        ),
+    })
+}
+
+fn window_attrib_name(attrib: WindowAttrib) -> &'static str {
+    match attrib {
+        WindowAttrib::Stereo => "stereo",
+        WindowAttrib::StereoFullFrame => "stereo_full_frame",
+        WindowAttrib::StereoAdjustMouse => "stereo_adjust_mouse",
+        WindowAttrib::MouseTransform => "mouse_transform",
+        WindowAttrib::WindowSize => "window_size",
+    }
+}
+
+fn parse_window_attrib_value(
+    attrib: WindowAttrib,
+    raw: &str,
+) -> anyhow::Result<packet_client::WlxWindowAttribValue> {
+    use packet_client::WlxWindowAttribValue as Value;
+
+    let parse_bool = |raw: &str| -> anyhow::Result<bool> {
+        match raw {
+            "0" | "false" | "off" => Ok(false),
+            "1" | "true" | "on" => Ok(true),
+            _ => anyhow::bail!("expected 0 or 1"),
+        }
+    };
+
+    Ok(match attrib {
+        WindowAttrib::Stereo => Value::Stereo(match raw {
+            "none" => packet_client::WlxStereoMode::None,
+            "left_right" | "left-right" => packet_client::WlxStereoMode::LeftRight,
+            "right_left" | "right-left" => packet_client::WlxStereoMode::RightLeft,
+            "top_bottom" | "top-bottom" => packet_client::WlxStereoMode::TopBottom,
+            "bottom_top" | "bottom-top" => packet_client::WlxStereoMode::BottomTop,
+            _ => {
+                anyhow::bail!("expected none, left_right, right_left, top_bottom or bottom_top")
+            }
+        }),
+        WindowAttrib::StereoFullFrame => Value::StereoFullFrame(parse_bool(raw)?),
+        WindowAttrib::StereoAdjustMouse => Value::StereoAdjustMouse(parse_bool(raw)?),
+        WindowAttrib::MouseTransform => Value::MouseTransform(match raw {
+            "default" => packet_client::WlxMouseTransform::Default,
+            "normal" => packet_client::WlxMouseTransform::Normal,
+            "rotated90" => packet_client::WlxMouseTransform::Rotated90,
+            "rotated180" => packet_client::WlxMouseTransform::Rotated180,
+            "rotated270" => packet_client::WlxMouseTransform::Rotated270,
+            "flipped" => packet_client::WlxMouseTransform::Flipped,
+            "flipped90" => packet_client::WlxMouseTransform::Flipped90,
+            "flipped180" => packet_client::WlxMouseTransform::Flipped180,
+            "flipped270" => packet_client::WlxMouseTransform::Flipped270,
+            _ => anyhow::bail!(
+                "expected default, normal, rotated90, rotated180, rotated270, flipped, \
+                 flipped90, flipped180 or flipped270"
+            ),
+        }),
+        WindowAttrib::WindowSize => {
+            let size = raw
+                .split_once('x')
+                .and_then(|(w, h)| Some([w.parse::<u32>().ok()?, h.parse::<u32>().ok()?]))
+                .context(
+                    "Invalid size format. Expecting <width>x<height>, for example: 1920x1080",
+                )?;
+            Value::WindowSize(size)
+        }
+    })
 }
 
 #[derive(clap::Parser, Debug)]

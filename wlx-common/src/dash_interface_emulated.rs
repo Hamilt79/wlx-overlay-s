@@ -1,12 +1,15 @@
+use std::sync::Arc;
+
 use slotmap::{DenseSlotMap, new_key_type};
 use wayvr_ipc::{
 	packet_client::WvrProcessLaunchParams,
 	packet_server::{WvrProcess, WvrProcessHandle, WvrWindow, WvrWindowHandle},
 };
+use wgui::{gfx::WGfx, i18n::Locale};
 
 use crate::{
 	config::GeneralConfig,
-	dash_interface::{self, ConfigChangeKind, DashInterface, DashPlayspaceTask},
+	dash_interface::{self, ConfigChangeKind, DashBackendTask, DashInterface, DashPlayspaceTask},
 	desktop_finder::DesktopFinder,
 };
 
@@ -32,9 +35,7 @@ pub struct EmuWindow {
 impl EmuProcess {
 	fn to(&self, handle: EmuProcessHandle) -> WvrProcess {
 		WvrProcess {
-			handle: WvrProcessHandle {
-				user: handle.0.as_ffi(),
-			},
+			handle: WvrProcessHandle(handle.0.as_ffi()),
 			name: self.name.clone(),
 			userdata: Default::default(),
 		}
@@ -47,12 +48,8 @@ impl EmuWindow {
 			size_x: 1280, /* stub */
 			size_y: 720,  /* stub */
 			visible: true,
-			handle: WvrWindowHandle {
-				user: handle.0.as_ffi(),
-			},
-			process_handle: WvrProcessHandle {
-				user: self.process_handle.0.as_ffi(),
-			},
+			handle: WvrWindowHandle(handle.0.as_ffi()),
+			process_handle: WvrProcessHandle(self.process_handle.0.as_ffi()),
 		}
 	}
 }
@@ -66,10 +63,11 @@ pub struct DashInterfaceEmulated {
 	brightness: f32,
 	debug_frame_id: u64,
 	debug_counter: u64,
+	gfx: Arc<WGfx>,
 }
 
 impl DashInterfaceEmulated {
-	pub fn new() -> Self {
+	pub fn new(gfx: Arc<WGfx>, locale: &Locale) -> Self {
 		let mut processes = DenseSlotMap::<EmuProcessHandle, EmuProcess>::default();
 		let process_handle = processes.insert(EmuProcess {
 			name: String::from("My app"),
@@ -81,7 +79,7 @@ impl DashInterfaceEmulated {
 			visible: true,
 		});
 
-		let mut desktop_finder = DesktopFinder::new();
+		let mut desktop_finder = DesktopFinder::new(locale);
 		desktop_finder.refresh();
 
 		// Use serde defaults
@@ -129,17 +127,20 @@ impl DashInterfaceEmulated {
 			brightness: 1.0,
 			debug_counter: 0,
 			debug_frame_id: 0,
+			gfx,
 		}
 	}
 }
 
-impl Default for DashInterfaceEmulated {
-	fn default() -> Self {
-		Self::new()
-	}
-}
-
 impl DashInterface<()> for DashInterfaceEmulated {
+	fn enumerate_vulkan_devices(&mut self, _: &mut ()) -> anyhow::Result<Vec<String>> {
+		self.gfx.enumerate_devices()
+	}
+
+	fn get_version_string(&self, _: &mut ()) -> String {
+		String::from("WayVR v. 99.99")
+	}
+
 	fn window_list(&mut self, _: &mut ()) -> anyhow::Result<Vec<WvrWindow>> {
 		Ok(self.windows.iter().map(|(handle, w)| w.to(handle)).collect())
 	}
@@ -147,12 +148,12 @@ impl DashInterface<()> for DashInterfaceEmulated {
 	fn window_request_close(&mut self, _: &mut (), handle: WvrWindowHandle) -> anyhow::Result<()> {
 		self
 			.windows
-			.remove(EmuWindowHandle::from(slotmap::KeyData::from_ffi(handle.user)));
+			.remove(EmuWindowHandle::from(slotmap::KeyData::from_ffi(handle.0)));
 		Ok(())
 	}
 
 	fn process_get(&mut self, _: &mut (), handle: WvrProcessHandle) -> Option<WvrProcess> {
-		let emu_handle = EmuProcessHandle::from(slotmap::KeyData::from_ffi(handle.user));
+		let emu_handle = EmuProcessHandle::from(slotmap::KeyData::from_ffi(handle.0));
 		self.processes.get(emu_handle).map(|process| process.to(emu_handle))
 	}
 
@@ -169,7 +170,7 @@ impl DashInterface<()> for DashInterfaceEmulated {
 			visible: true,
 		});
 
-		Ok(WvrProcessHandle { user: res.0.as_ffi() })
+		Ok(WvrProcessHandle(res.0.as_ffi()))
 	}
 
 	fn process_list(&mut self, _: &mut ()) -> anyhow::Result<Vec<WvrProcess>> {
@@ -186,7 +187,7 @@ impl DashInterface<()> for DashInterfaceEmulated {
 		let mut to_remove = None;
 
 		for (wh, w) in self.windows.iter() {
-			if w.process_handle == EmuProcessHandle::from(slotmap::KeyData::from_ffi(handle.user)) {
+			if w.process_handle == EmuProcessHandle::from(slotmap::KeyData::from_ffi(handle.0)) {
 				to_remove = Some(wh);
 			}
 		}
@@ -197,14 +198,14 @@ impl DashInterface<()> for DashInterfaceEmulated {
 
 		self
 			.processes
-			.remove(EmuProcessHandle::from(slotmap::KeyData::from_ffi(handle.user)));
+			.remove(EmuProcessHandle::from(slotmap::KeyData::from_ffi(handle.0)));
 		Ok(())
 	}
 
 	fn window_set_visible(&mut self, _: &mut (), handle: WvrWindowHandle, visible: bool) -> anyhow::Result<()> {
 		match self
 			.windows
-			.get_mut(EmuWindowHandle::from(slotmap::KeyData::from_ffi(handle.user)))
+			.get_mut(EmuWindowHandle::from(slotmap::KeyData::from_ffi(handle.0)))
 		{
 			Some(w) => {
 				w.visible = visible;
@@ -215,6 +216,11 @@ impl DashInterface<()> for DashInterfaceEmulated {
 	}
 
 	fn playspace_task(&mut self, _: &mut (), _: DashPlayspaceTask) -> anyhow::Result<()> {
+		// stub!
+		Ok(())
+	}
+
+	fn backend_task(&mut self, _: &mut (), _: DashBackendTask) -> anyhow::Result<()> {
 		// stub!
 		Ok(())
 	}
@@ -230,6 +236,8 @@ impl DashInterface<()> for DashInterfaceEmulated {
 	fn config_changed(&mut self, _: &mut (), _: ConfigChangeKind) {}
 
 	fn restart(&mut self, _data: &mut ()) {}
+
+	fn close(&mut self, _data: &mut ()) {}
 
 	fn toggle_dashboard(&mut self, _data: &mut ()) {}
 

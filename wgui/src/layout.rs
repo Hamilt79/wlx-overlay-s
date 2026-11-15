@@ -129,6 +129,7 @@ pub struct LayoutState {
 	pub nodes: WidgetNodeMap,
 	pub tree: taffy::tree::TaffyTree<WidgetID>,
 	pub components_by_widget_id: SecondaryMap<WidgetID, ComponentWeak>,
+	pub ticks_per_second: u32,
 }
 
 pub struct ModifyLayoutStateData<'a> {
@@ -572,6 +573,7 @@ impl Layout {
 			globals,
 			theme: params.theme,
 			components_by_widget_id: SecondaryMap::default(),
+			ticks_per_second: 60, // hard-coded
 		};
 
 		let size = if params.resize_to_parent {
@@ -655,16 +657,17 @@ impl Layout {
 		}
 	}
 
-	fn try_recompute_layout(&mut self, mut size: Vec2) -> anyhow::Result<()> {
-		size.x = size.x.round();
-		size.y = size.y.round();
+	pub fn recompute_layout(&mut self, new_size: Option<Vec2>) -> anyhow::Result<()> {
+		let size = match new_size {
+			Some(size) => Vec2::new(size.x.round(), size.y.round()),
+			None => self.prev_size,
+		};
 
 		if !self.state.tree.dirty(self.tree_root_node)? && self.prev_size == size {
 			// Nothing to do
 			return Ok(());
 		}
 
-		log::trace!("re-computing layout, size {}x{}", size.x, size.y);
 		self.mark_redraw();
 		self.prev_size = size;
 
@@ -732,7 +735,7 @@ impl Layout {
 			.animations
 			.process(&self.state, &mut self.alterables, params.timestep_alpha);
 		self.process_alterables(alterables)?;
-		self.try_recompute_layout(params.size)?;
+		self.recompute_layout(Some(params.size))?;
 		self.process_pending_components();
 
 		Ok(LayoutUpdateResult {
@@ -745,7 +748,7 @@ impl Layout {
 		self.animations.tick(&self.state, &mut alterables);
 		self.process_pending_widget_ticks(&mut alterables);
 		self.process_alterables(alterables)?;
-		self.try_recompute_layout(self.content_size /* cached value */)?;
+		self.recompute_layout(None)?;
 		self.process_pending_components();
 		Ok(())
 	}
@@ -755,7 +758,7 @@ impl Layout {
 		while let Some(task) = tasks.pop_front() {
 			match task {
 				LayoutTask::PlayAnimation(animation) => {
-					self.animations.add(animation);
+					self.alterables.animate(animation);
 				}
 				LayoutTask::RefreshPalette => {
 					let root = self.tree_root_widget;
@@ -894,7 +897,7 @@ impl Layout {
 		if !alterables.animations.is_empty() {
 			self.mark_redraw();
 			for anim in alterables.animations {
-				self.animations.add(anim);
+				self.animations.add(anim, &self.state, &mut self.alterables);
 			}
 		}
 

@@ -1,10 +1,9 @@
 use glam::{Affine2, Affine3A, Vec2};
 use smallvec::SmallVec;
 use std::{any::Any, rc::Rc, sync::Arc};
-use vulkano::{command_buffer::CommandBufferUsage, format::Format, image::view::ImageView};
 use wgui::gfx::{
-    WGfx,
-    cmd::{GfxCommandBuffer, WGfxClearMode},
+    CommandBufferUsage, CommandPool, Format, GpuSubmission, ImageLayout, ImageView,
+    cmd::{CommandBufferBuilder, WGfxClearMode},
 };
 use wlx_common::{
     overlays::{BackendAttrib, BackendAttribValue, StereoMode},
@@ -16,14 +15,13 @@ use crate::{
         input::{HoverResult, PointerHit},
         task::ModifyPanelCommand,
     },
-    graphics::RenderResult,
     overlays::wayvr::WvrCommand,
     state::AppState,
     subsystem::hid::WheelDelta,
     windowing::{OverlayID, window::OverlayCategory},
 };
 
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct FrameMeta {
     pub extent: [u32; 2],
     pub transform: Affine3A,
@@ -31,6 +29,18 @@ pub struct FrameMeta {
     pub format: Format,
     pub clear: WGfxClearMode,
     pub stereo: StereoMode,
+}
+
+impl Default for FrameMeta {
+    fn default() -> Self {
+        Self {
+            extent: [0, 0],
+            transform: Affine3A::IDENTITY,
+            format: Format::R8G8B8A8_SRGB,
+            clear: WGfxClearMode::default(),
+            stereo: StereoMode::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -43,48 +53,74 @@ pub enum ShouldRender {
     Unable,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct OverlayLifetimeUpdate {
+    pub remaining: f32,
+    pub duration: f32,
+    pub elapsed: f32,
+    pub paused: bool,
+}
+
+impl OverlayLifetimeUpdate {
+    pub fn progress(self) -> f32 {
+        if self.duration <= f32::EPSILON {
+            0.0
+        } else {
+            (self.remaining / self.duration).clamp(0.0, 1.0)
+        }
+    }
+}
+
 pub struct RenderTarget {
     pub views: SmallVec<[Arc<ImageView>; 2]>,
 }
 
 pub struct RenderResources {
-    pub cmd_bufs: SmallVec<[GfxCommandBuffer; 2]>,
+    pub cmd_bufs: SmallVec<[CommandBufferBuilder; 2]>,
+    views: SmallVec<[Arc<ImageView>; 2]>,
     pub extent: [u32; 2],
 }
 
 impl RenderResources {
-    pub fn new(gfx: Arc<WGfx>, target: RenderTarget, meta: &FrameMeta) -> anyhow::Result<Self> {
+    pub fn new(pool: &CommandPool, target: RenderTarget, meta: &FrameMeta) -> anyhow::Result<Self> {
         let mut cmd_bufs = SmallVec::new_const();
 
-        for tgt in target.views {
-            let mut cmd_buf = gfx.create_gfx_command_buffer(CommandBufferUsage::OneTimeSubmit)?;
+        for tgt in &target.views {
+            let mut cmd_buf = pool.create_command_buffer(CommandBufferUsage::OneTimeSubmit)?;
 
-            cmd_buf.begin_rendering(tgt, meta.clear)?;
+            cmd_buf.begin_rendering(tgt.clone(), meta.clear)?;
             cmd_bufs.push(cmd_buf);
         }
 
         Ok(Self {
             cmd_bufs,
+            views: target.views,
             extent: meta.extent,
         })
     }
 
-    pub fn cmd_buf_single(&mut self) -> &mut GfxCommandBuffer {
+    pub fn cmd_buf_single(&mut self) -> &mut CommandBufferBuilder {
         self.cmd_bufs.first_mut().unwrap() // first must always be populated
     }
 
-    pub fn end(self) -> anyhow::Result<SmallVec<[RenderResult; 2]>> {
-        let mut ret_val = SmallVec::new_const();
+    pub fn end(self) -> anyhow::Result<GpuSubmission> {
+        self.finish(None)
+    }
 
-        for mut buf in self.cmd_bufs {
+    pub fn end_with_layout(self, layout: ImageLayout) -> anyhow::Result<GpuSubmission> {
+        self.finish(Some(layout))
+    }
+
+    fn finish(self, layout: Option<ImageLayout>) -> anyhow::Result<GpuSubmission> {
+        let mut buffers = Vec::with_capacity(self.cmd_bufs.len());
+        for (mut buf, view) in self.cmd_bufs.into_iter().zip(self.views) {
             buf.end_rendering()?;
-            ret_val.push(RenderResult {
-                queue: buf.queue.clone(),
-                cmd_buf: buf.build()?,
-            });
+            if let Some(layout) = layout {
+                buf.transition_image(&view.image().clone(), layout)?;
+            }
+            buffers.push(buf.build()?);
         }
-
-        Ok(ret_val)
+        GpuSubmission::submit(buffers)
     }
 }
 
@@ -102,6 +138,7 @@ macro_rules! attrib_value {
 pub struct OverlayMeta {
     pub id: OverlayID,
     pub name: Arc<str>,
+    pub title: Option<Arc<str>>,
     pub category: OverlayCategory,
     pub visible: bool,
     pub icon: Option<Arc<str>>,
@@ -138,6 +175,8 @@ pub trait OverlayBackend: Any {
     fn init(&mut self, app: &mut AppState) -> anyhow::Result<()>;
     fn pause(&mut self, app: &mut AppState) -> anyhow::Result<()>;
     fn resume(&mut self, app: &mut AppState) -> anyhow::Result<()>;
+
+    fn on_lifetime_update(&mut self, _update: OverlayLifetimeUpdate) {}
 
     /// Called when the presentation layer is ready to present a new frame
     fn should_render(&mut self, app: &mut AppState) -> anyhow::Result<ShouldRender>;

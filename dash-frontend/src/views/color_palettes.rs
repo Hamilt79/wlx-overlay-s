@@ -1,13 +1,12 @@
 use crate::{
 	frontend::{FrontendTask, FrontendTasks},
-	tab::TabType,
 	util::popup_manager::{MountPopupOnceParams, PopupHolder},
 	views::{ViewTrait, ViewUpdateParams},
 };
 use std::{rc::Rc, sync::Arc};
 use wgui::color::WguiColorName;
 use wgui::{
-	assets::AssetPath,
+	assets::AssetPathRef,
 	components::button::ComponentButton,
 	globals::WguiGlobals,
 	i18n::Translation,
@@ -53,8 +52,6 @@ impl ViewTrait for View {
 					globals.palette = new_palette;
 					par.general_config.color_palette = profile.into();
 					par.layout.tasks.push(LayoutTask::RefreshPalette);
-					// this works because LookAndFeel is the first tab
-					self.frontend_tasks.push(FrontendTask::SetTab(TabType::Settings));
 					par.config_change_kind.replace(ConfigChangeKind::WguiColorPaletteChange);
 					if let Some(c) = self.on_close_request.take() {
 						c();
@@ -93,7 +90,7 @@ impl View {
 	pub fn new(params: Params) -> anyhow::Result<Self> {
 		let doc_params = &ParseDocumentParams {
 			globals: params.globals.clone(),
-			path: AssetPath::BuiltIn("gui/view/color_palettes.xml"),
+			path: AssetPathRef::BuiltIn("gui/view/color_palettes.xml"),
 			extra: Default::default(),
 		};
 

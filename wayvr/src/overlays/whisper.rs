@@ -2,7 +2,7 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use glam::Affine3A;
 use wgui::{
-    animation::{Animation, AnimationEasing},
+    animation::{Animation, AnimationDuration, AnimationEasing},
     color::WguiColor,
     components::button::ComponentButton,
     drawing::Color,
@@ -97,15 +97,17 @@ fn start_progress_state(
     let id_rect_vu_meter = state.id_rect_vu_meter;
     let id_label_progress = state.id_label_progress;
 
-    common.alterables.animate(Animation::new_ex(
+    Animation::new_ex(
         id_rect_vu_meter, /* any tbh */
         0,
-        60 * 120, // max 120 seconds (whisper_stt MAX_DURATION is currently set to 30, account for processing time)
+        AnimationDuration::SecondsFixed(120.0), // max 120 seconds (whisper_stt MAX_DURATION is currently set to 30, account for processing time)
         AnimationEasing::Linear,
         Box::new(move |common, data| {
             let rect_vu_meter = data.obj.cast_mut::<WidgetRectangle>().unwrap();
             let mut st = st.borrow_mut();
             let mut update_text = false;
+
+            common.alterables.mark_redraw();
 
             while let Ok(msg) = progress_rx.try_recv() {
                 match msg {
@@ -156,7 +158,8 @@ fn start_progress_state(
                 );
             }
         }),
-    ));
+    )
+    .submit(common.alterables);
 }
 
 fn reset_progress_state(common: &mut CallbackDataCommon, state: &WhisperState) {
@@ -229,8 +232,11 @@ pub fn create_whisper(app: &mut AppState) -> anyhow::Result<OverlayWindowConfig>
                             let model_path = data_dir::get_path("whisper")
                                 .join(app.session.config.whisper_model.as_ref());
                             if model_path.is_file() {
-                                app.whisper_sst = match WhisperStt::new(model_path)
-                                    .log_err("Error while starting Whisper engine")
+                                app.whisper_sst = match WhisperStt::new(
+                                    model_path,
+                                    app.session.config.whisper_gpu,
+                                )
+                                .log_err("Error while starting Whisper engine")
                                 {
                                     Ok(x) => Some(x),
                                     Err(e) => {
@@ -378,7 +384,7 @@ pub fn create_whisper(app: &mut AppState) -> anyhow::Result<OverlayWindowConfig>
     let mut panel = GuiPanel::new_from_template(app, xml, state, params)?;
     panel.extra_attribs.insert(
         BackendAttrib::Icon,
-        BackendAttribValue::Icon("icons/mic.svg".into()),
+        BackendAttribValue::Icon("@/icons/mic.svg".into()),
     );
     let id_label_transcription = panel.parser_state.get_widget_id("transcription")?;
     panel.state.id_label_progress = panel.parser_state.get_widget_id("label_progress")?;

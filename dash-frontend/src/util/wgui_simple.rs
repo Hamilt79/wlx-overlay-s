@@ -1,12 +1,16 @@
 use glam::{Mat4, Vec2};
+use std::rc::Rc;
 use wgui::{
-	animation::{Animation, AnimationEasing},
-	assets::AssetPath,
+	animation::{Animation, AnimationDuration, AnimationEasing},
+	assets::AssetPathRef,
 	color::WguiColorName,
-	components::{self, button::ButtonClickCallback},
+	components::{
+		self,
+		button::{ButtonClickCallback, ButtonClickEvent, ComponentButton},
+	},
 	i18n::Translation,
 	layout::{Layout, LayoutTask, WidgetID},
-	parser::{Fetchable, ParseDocumentParams},
+	parser::{Fetchable, ParseDocumentParams, ParserState, TemplateParams},
 	renderer_vk::{
 		text::{FontWeight, TextStyle, custom_glyph::CustomGlyphData},
 		util::centered_matrix,
@@ -14,16 +18,20 @@ use wgui::{
 	taffy::{self, prelude::length},
 	widget::{
 		ConstructEssentials,
+		div::WidgetDiv,
 		label::{WidgetLabel, WidgetLabelParams},
 		sprite::{WidgetSprite, WidgetSpriteParams},
 	},
+	windowing::context_menu,
 };
+
+use crate::util::wgui_simple;
 
 pub struct CreateButtonParams<'a> {
 	pub id_parent: WidgetID,
 	pub layout: &'a mut Layout,
 	pub content: Translation,
-	pub icon_builtin: AssetPath<'a>,
+	pub icon_builtin: AssetPathRef<'a>,
 	pub on_click: ButtonClickCallback,
 }
 
@@ -84,7 +92,12 @@ pub fn create_label_error(layout: &mut Layout, parent: WidgetID, content: String
 	Ok(())
 }
 
-pub fn create_icon(layout: &mut Layout, id_parent: WidgetID, size: Vec2, path: AssetPath) -> anyhow::Result<WidgetID> {
+pub fn create_icon(
+	layout: &mut Layout,
+	id_parent: WidgetID,
+	size: Vec2,
+	path: AssetPathRef,
+) -> anyhow::Result<WidgetID> {
 	let widget_sprite = WidgetSprite::create(WidgetSpriteParams {
 		color: Some(WguiColorName::OnBackground.into()),
 		glyph_data: Some(CustomGlyphData::from_assets(&layout.state.globals, path)?),
@@ -119,7 +132,7 @@ pub struct CreateLoadingParams<'a> {
 pub fn create_loading(par: CreateLoadingParams) -> anyhow::Result<WidgetID> {
 	let doc_params = ParseDocumentParams {
 		globals: par.layout.state.globals.clone(),
-		path: AssetPath::BuiltIn("gui/t_loading.xml"),
+		path: AssetPathRef::BuiltIn("gui/t_loading.xml"),
 		extra: Default::default(),
 	};
 
@@ -140,9 +153,9 @@ pub fn create_loading(par: CreateLoadingParams) -> anyhow::Result<WidgetID> {
 	let id_root = data.get_widget_id("root")?;
 	let id_sprite_loading = data.get_widget_id("sprite_loading")?;
 
-	par.layout.animations.add(Animation::new(
+	Animation::new(
 		id_sprite_loading,
-		60 * 30, /* spin it for 30 seconds at most */
+		AnimationDuration::SecondsFixed(120.0), /* spin it for 120 seconds at most */
 		AnimationEasing::Linear,
 		Box::new(move |common, data| {
 			// spin it
@@ -156,7 +169,66 @@ pub fn create_loading(par: CreateLoadingParams) -> anyhow::Result<WidgetID> {
 			}
 			common.alterables.mark_redraw();
 		}),
-	));
+	)
+	.submit_l(par.layout);
 
 	Ok(id_root)
+}
+
+pub struct MountDropdownParams<'a> {
+	pub layout: &'a mut Layout,
+	pub parser_state: &'a mut ParserState,
+	pub doc_params: &'a ParseDocumentParams<'a>,
+	pub parent: WidgetID,
+	pub id: String,
+	pub params: TemplateParams,
+	pub current_text: Translation,
+	pub cells: Vec<context_menu::Cell>,
+	pub on_open: Box<dyn Fn(context_menu::Position, Vec<context_menu::Cell>)>,
+	pub sprite_src: Option<AssetPathRef<'a>>,
+}
+
+pub fn mount_dropdown(par: MountDropdownParams) -> anyhow::Result<()> {
+	let mut params = par.params;
+	params.insert("id", &par.id);
+
+	if let Some(src) = par.sprite_src {
+		wgui_simple::create_icon(par.layout, par.parent, Vec2::splat(24.0), src)?;
+	}
+
+	par
+		.parser_state
+		.instantiate_template(par.doc_params, "DropdownButton", par.layout, par.parent, params)?;
+
+	{
+		let mut label = par
+			.parser_state
+			.fetch_widget_as::<WidgetLabel>(&par.layout.state, &format!("{}_value", par.id))?;
+		label.set_text_simple(&mut par.layout.state.globals.get(), par.current_text);
+	}
+
+	let btn = par.parser_state.fetch_component_as::<ComponentButton>(&par.id)?;
+	btn.on_click(Rc::new(move |_common, e: ButtonClickEvent| {
+		(par.on_open)(e.mouse_pos_absolute.into(), par.cells.clone());
+		Ok(())
+	}));
+
+	Ok(())
+}
+
+pub fn create_flex_down(layout: &mut Layout, parent: WidgetID) -> anyhow::Result<WidgetID> {
+	Ok(
+		layout
+			.add_child(
+				parent,
+				WidgetDiv::create(),
+				taffy::Style {
+					flex_direction: taffy::FlexDirection::Column,
+					gap: length(4.0_f32),
+					..Default::default()
+				},
+			)?
+			.0
+			.id,
+	)
 }

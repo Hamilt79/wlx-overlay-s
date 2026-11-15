@@ -1,6 +1,7 @@
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec3A, vec3a};
 use libmonado::{Monado, Pose, ReferenceSpaceType};
 use wgui::log::LogErr;
+use wlx_common::config::GeneralConfig;
 
 use crate::{
     backend::{
@@ -35,6 +36,8 @@ struct RotateData {
     initial_hand_pose: Quat,
     /// world-frame point the rotation pivots around, fixed for the whole gesture
     initial_pivot: Vec3A,
+    /// Gravity translation accumulated during this absolute rotation gesture.
+    gravity_offset: Vec3A,
 }
 
 pub(super) struct PlayspaceMover {
@@ -118,7 +121,10 @@ impl PlayspaceMover {
                 // drop any in-flight velocity so re-enabling does not resume the old fling
                 self.gravity.reset();
             }
-            log::info!("Space gravity {}", if enabled { "enabled" } else { "disabled" });
+            log::info!(
+                "Space gravity {}",
+                if enabled { "enabled" } else { "disabled" }
+            );
         }
 
         // `space_boost` toggles stick locomotion. The distance already travelled is kept
@@ -130,7 +136,10 @@ impl PlayspaceMover {
             .any(|p| p.now.space_boost && !p.before.space_boost)
         {
             let enabled = self.boost.toggle();
-            log::info!("Space boost {}", if enabled { "enabled" } else { "disabled" });
+            log::info!(
+                "Space boost {}",
+                if enabled { "enabled" } else { "disabled" }
+            );
         }
 
         for pointer in &app.input_state.pointers {
@@ -179,6 +188,18 @@ impl PlayspaceMover {
                 data.initial_pivot - space_transform.transform_point3a(data.initial_pivot);
 
             data.pending_pose = space_transform * data.initial_pose;
+            if let Some(res) = self.gravity.update(SpaceGravityUpdateParams {
+                dt: app.delta_time,
+                dragging: false,
+                config: &app.session.config,
+                floor_height: app.session.config.space_gravity_floor_height,
+                current_space_pos: data.pending_pose.translation + data.gravity_offset,
+                current_playspace_rot: data.pending_pose.matrix3,
+            }) {
+                data.gravity_offset += res.playspace_pos_offset;
+            }
+            data.pending_pose.translation += data.gravity_offset;
+            self.boost_base = None;
 
             if !app.session.config.space_drag_affects_world {
                 playspace_common::shift_world(
@@ -192,6 +213,8 @@ impl PlayspaceMover {
 
             apply_offset(data.pending_pose, &mut monado.ipc);
             self.rotate = Some(data);
+            // Drag and rotate can share a button; rotate takes priority.
+            return;
         } else {
             // start space rotate
             for (i, pointer) in app.input_state.pointers.iter().enumerate() {
@@ -221,6 +244,7 @@ impl PlayspaceMover {
                         hand: i,
                         initial_hand_pose,
                         initial_pivot,
+                        gravity_offset: Vec3A::ZERO,
                     });
                     self.drag = None;
                     log::info!("Start space rotate");
@@ -244,7 +268,7 @@ impl PlayspaceMover {
                 self.gravity.mark_end_drag(
                     &app.session.config,
                     relative_pos,
-                    data.pose,
+                    data.pose.matrix3,
                     app.delta_time,
                 );
 
@@ -296,21 +320,24 @@ impl PlayspaceMover {
             }
         }
 
-        if let Some(res) = self.gravity.update(SpaceGravityUpdateParams {
-            dt: app.delta_time,
-            dragging: self.drag.is_some(),
-            config: &app.session.config,
-            floor_height: app.session.config.space_gravity_floor_height,
-        }) {
-            apply_offset(res.playspace_pose, &mut monado.ipc);
-
-            if !app.session.config.space_drag_affects_world {
-                playspace_common::shift_world(
-                    overlays,
-                    &mut app.anchor,
-                    &res.previous_pose,
-                    &res.playspace_pose,
+        if self.drag.is_none() {
+            if let Ok(pose) = monado
+                .ipc
+                .get_reference_space_offset(ReferenceSpaceType::Stage)
+            {
+                let before = Affine3A::from_rotation_translation(
+                    pose.orientation.into(),
+                    pose.position.into(),
                 );
+                if let Some(after) =
+                    self.space_gravity_step(before, &app.session.config, app.delta_time)
+                {
+                    apply_offset(after, &mut monado.ipc);
+                    self.boost_base = None;
+                    if !app.session.config.space_drag_affects_world {
+                        playspace_common::shift_world(overlays, &mut app.anchor, &before, &after);
+                    }
+                }
             }
         }
 
@@ -320,6 +347,25 @@ impl PlayspaceMover {
             // something else moved the stage: the cached base is no longer valid
             self.boost_base = None;
         }
+    }
+
+    fn space_gravity_step(
+        &mut self,
+        pose: Affine3A,
+        config: &GeneralConfig,
+        dt: f32,
+    ) -> Option<Affine3A> {
+        let res = self.gravity.update(SpaceGravityUpdateParams {
+            dt,
+            dragging: false,
+            config,
+            floor_height: config.space_gravity_floor_height,
+            current_space_pos: pose.translation,
+            current_playspace_rot: pose.matrix3,
+        })?;
+        let mut after = pose;
+        after.translation += res.playspace_pos_offset;
+        Some(after)
     }
 
     pub fn recenter(
@@ -460,6 +506,7 @@ impl PlayspaceMover {
             log::info!("Space rotate interrupted by fix floor");
             self.rotate = None;
         }
+        self.gravity.reset();
 
         let input = &app.input_state;
         let anchor = &mut app.anchor;

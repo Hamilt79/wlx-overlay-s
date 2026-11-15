@@ -98,6 +98,9 @@
 			},
 			"LEFT": "Left",
 			"RIGHT": "Right",
+			"CHORD": "Chord",
+			"CHORD_ADD_INPUT": "Add chord input",
+			"CHORD_INPUT_HAND": "Input hand",
 			"COMPONENT": "Actuation type",
 			"SUBPATH": "Actuating control",
 			"THRESHOLD": "Activate when above upper value\nDeactivate when below lower value"
@@ -139,8 +142,19 @@
 		"HANDSFREE_POINTER_HELP": "Input to use when motion\ncontrollers are unavailable.\nLeft pinch is grab, right is click.",
 		"HANDSFREE_ALT_TAB": "App switcher aim",
 		"HANDSFREE_ALT_TAB_HELP": "Hold Super+X, aim at the desired window, then release to switch focus.",
-		"HIDE_GRAB_HELP": "Hide grab help",
-		"HIDE_USERNAME": "Hide username",
+		"DIAGNOSTICS": {
+			"CPU_ACCESSIBLE_VRAM": "CPU-accessible VRAM: {NUM} MiB",
+			"TITLE": "Diagnostics",
+			"ENABLE_REBAR": "Enable Resizable BAR in the BIOS settings for optimal VR performance"
+		},
+		"DIAGNOSTICS_REASON": {
+			"PACTL": "Required for speaker/microphone control and audio card switching",
+			"CAGE": "Recommended in case if there's an incompatibility with some X11 applications (Compatibility mode)",
+			"XWAYLAND_SATELLITE": "Recommended in case if you want to run X11 (Xwayland) applications in native mode",
+			"XDG_OPEN": "Required for opening URLs or Steam games"
+		},
+		"SHOW_GRAB_HELP": "Show grab help",
+		"SHOW_USERNAME": "Show username",
 		"INPUT_EMULATION_METHOD": "Input emulation method",
 		"INPUT_EMULATION_METHOD_HELP": "Try change this in case mouse or\nkeyboard input does not register.",
 		"INPUT_CAPTURE_METHOD": "Input capture method",
@@ -152,13 +166,16 @@
 		"LENS_SEPARATION_MM": "Lens separation (mm)",
 		"KEYBOARD_MIDDLE_CLICK": "Keyboard middle click",
 		"KEYBOARD_MIDDLE_CLICK_HELP": "Modifier to use when typing\nwith purple laser",
+		"SOUND": "Sound",
 		"KEYBOARD_SOUND_ENABLED": "Keyboard sounds",
 		"LANGUAGE": "Language",
 		"LEFT_HANDED_MOUSE": "Left-handed mouse",
 		"LEFT_HANDED_MOUSE_HELP": "Use this if mouse buttons are swapped",
 		"LONG_PRESS_DURATION": "Long press duration",
-		"LOOK_AND_FEEL": "Look & Feel",
+		"APPEARANCE": "Appearance",
 		"MISC": "Miscellaneous",
+		"MIDDLE_GRABS_SINGLE": "Middle-click modifier grabs individual",
+		"MIDDLE_GRABS_SINGLE_HELP": "Grabbing with the middle-click modifier (purple laser)\nwill grab individual overlays, not the entire set",
 		"NOTIFICATIONS_ENABLED": "Enable notifications",
 		"NOTIFICATIONS_SOUND_ENABLED": "Notification sounds",
 		"NOT_SUPPORTED": "Not supported",
@@ -187,6 +204,7 @@
 			"WL_VIRTUAL": "Wayland virtual input",
 			"WL_VIRTUAL_HELP": "Send events to the Wayland compositor using\nzwlr_virtual_pointer and zwp_virtual_keyboard.\nOnly works reliably on some desktops.\nDoes NOT work on KDE, GNOME or COSMIC."
 		},
+		"OVERLAYS": "Overlays",
 		"POINTER_ACCELERATION": "Mouse acceleration",
 		"POINTER_ACCELERATION_HELP": "On: Adaptive mouse acceleration\nOff: Constant speed",
 		"POINTER_LERP_FACTOR": "Pointer smoothing",
@@ -199,8 +217,8 @@
 		"SAVE_PLAYSPACE_CENTER_HELP": "Use current playspace for reset playspace binding.",
 		"RESET_PLAYSPACE_CENTER": "Reset playspace center",
 		"RESET_PLAYSPACE_CENTER_HELP": "Clear previously set playspace center.",
-		"RESTART_SOFTWARE": "Restart software",
-		"RESTART_SOFTWARE_HELP": "Apply settings that require a restart",
+		"RESTART_WAYVR": "Restart WayVR",
+		"CLOSE_WAYVR": "Close WayVR",
 		"ROUND_MULTIPLIER": "UI Edge roundness",
 		"SCREEN_RENDER_DOWN": "Render screen at lower resolution",
 		"SCREEN_RENDER_DOWN_HELP": "Helps with aliasing on high-res screens",
@@ -210,7 +228,6 @@
 		"SNAP_ANGLE_DEG_HELP": "Grabbed windows snap to this angle on pitch and roll axis.",
 		"ENABLE_WATCH": "Enable watch",
 		"SETS_ON_WATCH": "Sets on watch",
-		"SHOW_WELCOME_SCREEN": "Show welcome screen",
 		"SKYBOX": "Skymap",
 		"SKYMAP_ALREADY_DOWNLOADED": "This skymap is already downloaded. Select desired action.",
 		"SPACE_DRAG": "Playspace",
@@ -243,6 +260,8 @@
 		"USE_PASSTHROUGH_HELP": "Allow passthrough if the XR runtime supports it",
 		"USE_SKYBOX": "Show skymap",
 		"USE_SKYBOX_HELP": "Show a skymap if there's no scene app or passthrough",
+		"VARIOUS": "Various",
+		"WATCH": "Watch",
 		"WATCH_VIEW_ANGLE": "Watch view angles",
 		"WATCH_VIEW_ANGLE_HELP": "Control how the watch fades away",
 		"WHISPER": {
@@ -251,6 +270,9 @@
 		},
 		"WHISPER_MODEL": "Speech-to-text model",
 		"WHISPER_MODEL_HELP": "Whisper model to use.\nLarger models produce more accurate\nresults, but consume more VRAM.",
+		"SPEECH_TO_TEXT": "Speech to text",
+		"WHISPER_GPU_SELECT": "Select GPU",
+		"TUTORIAL": "Tutorial",
 		"GRID_OPACITY": "Floor grid opacity",
 		"GRID_OPACITY_HELP": "Opacity of the floor grid when the skymap is enabled",
 		"XWAYLAND_BY_DEFAULT": "Run apps in Compatibility mode by default",
@@ -261,6 +283,7 @@
 	"APPLICATION_STARTED": "Application started",
 	"APPLICATIONS": "Applications",
 	"AUDIO": {
+		"SWITCH_TO_THIS_DEVICE": "Switch to this device",
 		"AUTO_SWITCH_TO_VR_AUDIO": "Auto-switch to VR audio",
 		"CARDS": "Cards",
 		"FAILED_TO_SWITCH_MICROPHONE": "Failed to switch microphone",
@@ -295,10 +318,11 @@
 		"BASICS": "These basics will allow you to start using WayVR with ease.",
 		"CENTER_MARKER": "Center marker is what will appear in front of you when recentering. Place overlays around it!",
 		"DOUBLE_PRESS_TO_TOGGLE": "Double-press B (on Index) or Y (on Meta) to show, recenter or hide your set. Try it now.",
+		"SHOWHIDE_TOGGLE_HELP": "To show, hide or recenter your virtual workspace:\nFrame: View+LB,\nIndex: Double-press B,\nMeta: Double-press Y.\nTry it now.",
 		"FEATURES_DOCUMENTATION": "There are many other features worth customizing. For more information, check the documentation at",
 		"FINISH_TUTORIAL": "Finish tutorial",
-		"GRAB_BOTH_HANDS": "Grab it with both hands if you want to move a specific overlay in your set.",
-		"GRAB_ONE_HAND": "Grab it with one hand to move your set.",
+		"GRAB_KBD": "Grab the keyboard to move your set.",
+		"GRAB_OVERLAY": "Grab anything else to move it independently.",
 		"GREETING": "Hi there!",
 		"GUIDE_INTRO": "Let us guide you through your first steps.",
 		"LASER_COLORS": "Laser Colors",
@@ -313,7 +337,8 @@
 		"RIGHT_CLICK_MODE_ORANGE_LASER": "Right-click Mode: Orange laser",
 		"THANKS_FOR_INSTALLING": "Thank you for installing WayVR!",
 		"WATCH": "Watch",
-		"WORKING_SET": "Working Set"
+		"WORKING_SET": "Working Set",
+		"SHOW_HIDE_RECENTER": "Show/Hide/Recenter"
 	},
 	"DOWNLOAD_AGAIN": "Download again",
 	"DOWNLOADING_FILE": "Downloading file...",
@@ -337,12 +362,21 @@
 	"POPUP_ADD_DISPLAY": {
 		"RESOLUTION": "Resolution"
 	},
+	"POWER_OPTIONS": {
+		"TITLE": "Power options",
+		"SHUTDOWN": "Shut down",
+		"SUSPEND": "Suspend",
+		"NOT_SUPPORTED": "Power options require systemd or elogind.",
+		"SHUTDOWN_ARE_YOU_SURE": "Are you sure you want to turn off your computer?",
+		"SUSPEND_ARE_YOU_SURE": "Are you sure you want to put your computer to sleep?"
+	},
 	"PROCESS": {
 		"FORCE_KILL": "Force-kill",
 		"STOP": "Stop"
 	},
 	"PROCESS_LIST": "Process list",
 	"REFRESH": "Refresh",
+	"RESET_SPACE_DRAG": "Reset playspace drag",
 	"REMOVE": "Remove",
 	"APPLY": "Apply",
 	"RELOAD_FROM_DISK": "Reload from disk",
@@ -357,5 +391,9 @@
 	"ADD_TO_FAVOURITES": "Add to pinned apps",
 	"ADD_TO_FAVOURITES_HINT": "Save preset and pin it to the app drawer",
 	"REMOVE_FROM_FAVOURITES": "Remove from pinned apps",
-	"EMPTY": "Empty"
+	"EMPTY": "Empty",
+	"INSTALLED": "Installed",
+	"NOT_INSTALLED": "Not installed",
+	"YES": "Yes",
+	"NO": "No"
 }

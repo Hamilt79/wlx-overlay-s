@@ -100,7 +100,10 @@
 			"RIGHT": "Rechts",
 			"COMPONENT": "Aktivierungsart",
 			"SUBPATH": "Bedienelement",
-			"THRESHOLD": "Aktivieren bei Überschreiten des oberen Wertes\nDeaktivieren bei Unterschreiten des unteren Wertes"
+			"THRESHOLD": "Aktivieren bei Überschreiten des oberen Wertes\nDeaktivieren bei Unterschreiten des unteren Wertes",
+			"CHORD": "Chord",
+			"CHORD_ADD_INPUT": "Chord-Input hinzufügen",
+			"CHORD_INPUT_HAND": "Eingabehand"
 		},
 		"BROWSE_ONLINE_CATALOG": "Online-Katalog durchsuchen...",
 		"BROWSE_SKYMAPS": "Skymaps durchsuchen",
@@ -139,8 +142,6 @@
 		"HANDSFREE_POINTER_HELP": "Eingabe, wenn keine Motion-Controller verfügbar sind.\nLinkes Zusammenkneifen zum Greifen, rechtes zum Klicken.",
 		"HANDSFREE_ALT_TAB": "Ausrichtung des App-Switchers",
 		"HANDSFREE_ALT_TAB_HELP": "Super+X halten, auf das gewünschte Fenster zielen und dann loslassen, um den Fokus zu wechseln.",
-		"HIDE_GRAB_HELP": "Greifhilfe ausblenden",
-		"HIDE_USERNAME": "Benutzernamen ausblenden",
 		"INPUT_EMULATION_METHOD": "Input-Emulationsmethode",
 		"INPUT_EMULATION_METHOD_HELP": "Hier ändern, falls Maus- oder\nTastatureingaben nicht registriert werden.",
 		"INPUT_CAPTURE_METHOD": "Eingabemethode",
@@ -156,7 +157,6 @@
 		"LEFT_HANDED_MOUSE": "Linkshänder-Maus",
 		"LEFT_HANDED_MOUSE_HELP": "Nutze dies, wenn die Maustasten vertauscht sind",
 		"LONG_PRESS_DURATION": "Langpress-Dauer",
-		"LOOK_AND_FEEL": "Aussehen & Gefühl",
 		"MISC": "Verschiedenes",
 		"NOTIFICATIONS_ENABLED": "Benachrichtigungen aktivieren",
 		"NOTIFICATIONS_SOUND_ENABLED": "Benachrichtigungstöne",
@@ -198,8 +198,6 @@
 		"SAVE_PLAYSPACE_CENTER_HELP": "Nutze aktuellen Playspace für die Playspace-Reset-Belegung.",
 		"RESET_PLAYSPACE_CENTER": "Playspace-Zentrum zurücksetzen",
 		"RESET_PLAYSPACE_CENTER_HELP": "Vorheriges Playspace-Zentrum zurücksetzen.",
-		"RESTART_SOFTWARE": "Software neu starten",
-		"RESTART_SOFTWARE_HELP": "Einstellungen übernehmen, die einen Neustart erfordern",
 		"ROUND_MULTIPLIER": "Abrundung der UI-Kanten",
 		"SCREEN_RENDER_DOWN": "Bildschirm mit niedrigerer Auflösung rendern",
 		"SCREEN_RENDER_DOWN_HELP": "Hilft gegen Treppeneffekte bei hochauflösenden Bildschirmen",
@@ -209,7 +207,6 @@
 		"SNAP_ANGLE_DEG_HELP": "Gegriffene Fenster rasten auf der Nick- und Rollachse in diesem Winkel ein.",
 		"ENABLE_WATCH": "Handgelenk-Uhr aktivieren",
 		"SETS_ON_WATCH": "Sets auf Handgelenk-Uhr",
-		"SHOW_WELCOME_SCREEN": "Willkommensbildschirm anzeigen",
 		"SKYBOX": "Skymap",
 		"SKYMAP_ALREADY_DOWNLOADED": "Diese Skymap ist bereits heruntergeladen. Wähle eine Aktion aus.",
 		"SPACE_DRAG": "Playspace",
@@ -253,7 +250,32 @@
 		"STATISTICS": "Statistiken",
 		"ROTATIONS": "HMD-Rotationen",
 		"SESSION_TIME": "Sitzungszeit",
-		"LENS_SEPARATION_MM": "Linsenabstand (mm)"
+		"LENS_SEPARATION_MM": "Linsenabstand (mm)",
+		"MIDDLE_GRABS_SINGLE": "Mittelklick-Modifier greift einzeln",
+		"MIDDLE_GRABS_SINGLE_HELP": "Greifen mit dem Mittelklick-Modifier (lila Laser) \ngreift einzelne Overlays statt des gesamten Sets",
+		"DIAGNOSTICS_REASON": {
+			"PACTL": "Erforderlich für Lautsprecher-/Mikrofonsteuerung und das Wechseln der Soundkarte",
+			"CAGE": "Empfohlen bei Inkompatibilitäten mit einigen X11-Anwendungen (Kompatibilitätsmodus)",
+			"XWAYLAND_SATELLITE": "Empfohlen, wenn X11 (Xwayland) Anwendungen im nativen Modus ausgeführt werden sollen",
+			"XDG_OPEN": "Erforderlich zum Öffnen von URLs oder Steam-Spielen"
+		},
+		"DIAGNOSTICS": {
+			"CPU_ACCESSIBLE_VRAM": "CPU-zugänglicher VRAM: {NUM} MiB",
+			"TITLE": "Diagnose",
+			"ENABLE_REBAR": "Aktiviere resizable bar in den BIOS-Einstellungen für optimale VR-Performance"
+		},
+		"TUTORIAL": "Tutorial",
+		"RESTART_WAYVR": "WayVR neu starten",
+		"CLOSE_WAYVR": "WayVR schließen",
+		"SPEECH_TO_TEXT": "Sprache zu Text",
+		"WHISPER_GPU_SELECT": "GPU auswählen",
+		"SHOW_USERNAME": "Benutzernamen anzeigen",
+		"SOUND": "Sound",
+		"APPEARANCE": "Aussehen",
+		"OVERLAYS": "Overlays",
+		"SHOW_GRAB_HELP": "Greifhilfe anzeigen",
+		"WATCH": "Watch",
+		"VARIOUS": "Verschiedenes"
 	},
 	"APPLICATION_LAUNCHER": "Programmstarter",
 	"APPLICATION_STARTED": "Anwendung gestartet",
@@ -270,7 +292,8 @@
 		"SETTINGS": "Audio-Einstellungen",
 		"SPEAKERS": "Lautsprecher",
 		"SPEAKERS_SET_SUCCESSFULLY": "Lautsprecher erfolgreich eingestellt",
-		"VOLUME": "Lautstärke"
+		"VOLUME": "Lautstärke",
+		"SWITCH_TO_THIS_DEVICE": "Zu diesem Gerät wechseln"
 	},
 	"CLOSE_WINDOW": "Fenster schließen",
 	"CREATION_DATE": "Erstellungsdatum",
@@ -295,8 +318,6 @@
 		"DOUBLE_PRESS_TO_TOGGLE": "Drücke B (beim Index) oder Y (bei Meta) doppelt, um dein Set anzuzeigen, neu zu zentrieren oder auszublenden. Probier es jetzt aus.",
 		"FEATURES_DOCUMENTATION": "Es gibt viele weitere anpassbare Funktionen. Weitere Informationen findest du in der Dokumentation unter",
 		"FINISH_TUTORIAL": "Tutorial beenden",
-		"GRAB_BOTH_HANDS": "Greif mit beiden Händen zu, wenn du ein bestimmtes Overlay in deinem Set verschieben willst.",
-		"GRAB_ONE_HAND": "Greife mit einer Hand zu, um dein Set zu bewegen.",
 		"GREETING": "Hallo!",
 		"GUIDE_INTRO": "Lass uns dich durch deine ersten Schritte führen.",
 		"LASER_COLORS": "Laserfarben",
@@ -311,7 +332,11 @@
 		"RIGHT_CLICK_MODE_ORANGE_LASER": "Rechtsklick-Modus: Oranger Laser",
 		"THANKS_FOR_INSTALLING": "Vielen Dank für die Installation von WayVR!",
 		"WATCH": "Handgelenk-Uhr",
-		"WORKING_SET": "Aktives Set"
+		"WORKING_SET": "Aktives Set",
+		"SHOWHIDE_TOGGLE_HELP": "Um deinen virtuellen Workspace anzuzeigen, auszublenden oder neu zu zentrieren:\nFrame: View+LB,\nIndex: B doppelt drücken,\nMeta: Y doppelt drücken.\nProbier es jetzt aus.",
+		"GRAB_KBD": "Greif die Tastatur, um dein Set zu bewegen.",
+		"GRAB_OVERLAY": "Greife andere Objekte, um sie unabhängig zu bewegen.",
+		"SHOW_HIDE_RECENTER": "Anzeigen/Ausblenden/Recentrieren"
 	},
 	"DOWNLOAD_AGAIN": "Erneut herunterladen",
 	"DOWNLOADING_FILE": "Datei wird heruntergeladen...",
@@ -355,5 +380,18 @@
 	"ADD_TO_FAVOURITES": "Zu angehefteten Anwendungen hinzufügen",
 	"ADD_TO_FAVOURITES_HINT": "Voreinstellung speichern und an die App-Schublade anheften",
 	"REMOVE_FROM_FAVOURITES": "Aus angehefteten Anwendungen entfernen",
-	"EMPTY": "Leer"
+	"EMPTY": "Leer",
+	"INSTALLED": "Installiert",
+	"NOT_INSTALLED": "Nicht installiert",
+	"POWER_OPTIONS": {
+		"TITLE": "Energieoptionen",
+		"SHUTDOWN": "Herunterfahren",
+		"SUSPEND": "Ruhezustand",
+		"SHUTDOWN_ARE_YOU_SURE": "Bist du sicher, dass du den Computer ausschalten willst?",
+		"NOT_SUPPORTED": "Energieoptionen erfordern systemd oder elogind.",
+		"SUSPEND_ARE_YOU_SURE": "Bist du sicher, dass du den Computer in den Ruhezustand versetzen willst?"
+	},
+	"YES": "Ja",
+	"NO": "Nein",
+	"RESET_SPACE_DRAG": "Playspace-Drag zurücksetzen"
 }

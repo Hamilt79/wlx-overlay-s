@@ -41,8 +41,21 @@
 // -- move_mouse --
 // when using `focus_follows_mouse_mode`, you need to hold this for the mouse to move
 //
+// -- volume_up --
+// -- volume_down --
+// raise / lower the volume of the default audio output (e.g. headset volume buttons)
+//
 // -- pose, haptic --
 // do not mess with these, unless you know what you're doing
+//
+// the side on left/right left_chord/right_chord affects actions like space drag, click and click modifiers;
+// which side of the controller to drag with, click with, apply the modifier to, etc.
+//
+// for side-agnostic actions like show-hide, the side doesn't matter
+//
+// `handsfree` feeds the head/eye-driven pointer, which is only used while no controller is tracked.
+// `head` is for buttons on the headset itself. it has no pointer, so only side-agnostic actions
+// (show_hide, toggle_dashboard, volume_up, volume_down) do anything there.
 
 [
   // Eye+hand interaction
@@ -60,6 +73,17 @@
     },
     grab: {
       handsfree: "/user/hand/left/input/pinch_ext/value",
+    },
+  },
+
+  // Headset volume buttons
+  {
+    profile: "/interaction_profiles/htc/vive_pro",
+    volume_up: {
+      head: "/user/head/input/volume_up/click",
+    },
+    volume_down: {
+      head: "/user/head/input/volume_down/click",
     },
   },
 
@@ -107,15 +131,11 @@
       right: "/user/hand/right/input/squeeze/value"
     },
     scroll: {
-      left: "/user/hand/left/input/thumbstick/y",
-      right: "/user/hand/right/input/thumbstick/y"
+      left: "/user/hand/left/input/thumbstick",
+      right: "/user/hand/right/input/thumbstick"
     },
     space_move: {
       left: "/user/hand/left/input/thumbstick",
-    },
-    scroll_horizontal: {
-      left: "/user/hand/left/input/thumbstick/x",
-      right: "/user/hand/right/input/thumbstick/x"
     },
     show_hide: {
       double_click: true,
@@ -171,15 +191,11 @@
       right: "/user/hand/right/input/squeeze/force"
     },
     scroll: {
-      left: "/user/hand/left/input/thumbstick/y",
-      right: "/user/hand/right/input/thumbstick/y"
+      left: "/user/hand/left/input/thumbstick",
+      right: "/user/hand/right/input/thumbstick"
     },
     space_move: {
       left: "/user/hand/left/input/thumbstick",
-    },
-    scroll_horizontal: {
-      left: "/user/hand/left/input/thumbstick/x",
-      right: "/user/hand/right/input/thumbstick/x"
     },
     toggle_dashboard: {
       double_click: false,
@@ -224,30 +240,44 @@
       right: "/user/hand/right/input/aim/pose"
     },
     click: {
-      left: "/user/hand/left/input/trigger/click",
-      right: "/user/hand/right/input/trigger/click"
+      left: "/user/hand/left/input/trigger/value",
+      right: "/user/hand/right/input/trigger/value"
     },
     grab: {
-      left: "/user/hand/left/input/squeeze/click",
-      right: "/user/hand/right/input/squeeze/click"
+      left: "/user/hand/left/input/squeeze/value",
+      right: "/user/hand/right/input/squeeze/value"
     },
     alt_click: { },
     show_hide: {
-      left: "/user/hand/left/input/view/click"
+      "left_chord": [
+        "/user/hand/left/input/view/click",
+        "/user/hand/left/input/bumper/click"
+      ]
     },
     toggle_dashboard: {
-      right: "/user/hand/right/input/menu/click"
+      "left_chord": [
+        "/user/hand/right/input/menu/click",
+        "/user/hand/right/input/bumper/click"
+      ]
     },
     space_drag: {
-      left: "/user/hand/left/input/system/click"
+      "left_chord": [
+        "/user/hand/left/input/view/click",
+        "/user/hand/left/input/squeeze/value"
+      ]
     },
     space_rotate: {
-      right: "/user/hand/right/input/system/click",
-      double_click: true
+      "right_chord": [
+        "/user/hand/right/input/menu/click",
+        "/user/hand/right/input/squeeze/value"
+      ]
     },
     space_reset: {
-      left: "/user/hand/left/input/system/click",
-      double_click: true
+      "right_chord": [
+        "/user/hand/right/input/menu/click",
+        "/user/hand/right/input/squeeze/value"
+      ],
+      "double_click": true
     },
     click_modifier_right: {
       left: "/user/hand/left/input/dpad_right/touch",
@@ -262,8 +292,8 @@
       right: "/user/hand/right/input/trigger/touch"
     },
     scroll: {
-      left: "/user/hand/left/input/thumbstick/y",
-      right: "/user/hand/right/input/thumbstick/y"
+      left: "/user/hand/left/input/thumbstick",
+      right: "/user/hand/right/input/thumbstick"
     },
     space_move: {
       left: "/user/hand/left/input/thumbstick",
@@ -290,15 +320,11 @@
       right: "/user/hand/right/input/squeeze/click"
     },
     scroll: {
-      left: "/user/hand/left/input/trackpad/y",
-      right: "/user/hand/right/input/trackpad/y"
+      left: "/user/hand/left/input/trackpad",
+      right: "/user/hand/right/input/trackpad"
     },
     space_move: {
       left: "/user/hand/left/input/trackpad",
-    },
-    scroll_horizontal: {
-      left: "/user/hand/left/input/trackpad/x",
-      right: "/user/hand/right/input/trackpad/x"
     },
     toggle_dashboard: {
       right: "/user/hand/right/input/system/click",
@@ -355,15 +381,11 @@
       right: "/user/hand/right/input/squeeze/click"
     },
     scroll: {
-      left: "/user/hand/left/input/thumbstick/y",
-      right: "/user/hand/right/input/thumbstick/y"
+      left: "/user/hand/left/input/thumbstick",
+      right: "/user/hand/right/input/thumbstick"
     },
     space_move: {
       left: "/user/hand/left/input/thumbstick",
-    },
-    scroll_horizontal: {
-      left: "/user/hand/left/input/thumbstick/x",
-      right: "/user/hand/right/input/thumbstick/x"
     },
     show_hide: {
       left: "/user/hand/left/input/menu/click",
@@ -412,15 +434,11 @@
       right: "/user/hand/right/input/squeeze/value"
     },
     scroll: {
-      left: "/user/hand/left/input/thumbstick/y",
-      right: "/user/hand/right/input/thumbstick/y"
+      left: "/user/hand/left/input/thumbstick",
+      right: "/user/hand/right/input/thumbstick"
     },
     space_move: {
       left: "/user/hand/left/input/thumbstick",
-    },
-    scroll_horizontal: {
-      left: "/user/hand/left/input/thumbstick/x",
-      right: "/user/hand/right/input/thumbstick/x"
     },
     show_hide: {
       left: "/user/hand/left/input/menu/click",
@@ -485,15 +503,11 @@
       ]
     },
     scroll: {
-      left: "/user/hand/left/input/thumbstick/y",
-      right: "/user/hand/right/input/thumbstick/y"
+      left: "/user/hand/left/input/thumbstick",
+      right: "/user/hand/right/input/thumbstick"
     },
     space_move: {
       left: "/user/hand/left/input/thumbstick",
-    },
-    scroll_horizontal: {
-      left: "/user/hand/left/input/thumbstick/x",
-      right: "/user/hand/right/input/thumbstick/x"
     },
     haptic: {
       left: "/user/hand/left/output/haptic",
@@ -539,15 +553,11 @@
       ]
     },
     scroll: {
-      left: "/user/hand/left/input/thumbstick/y",
-      right: "/user/hand/right/input/thumbstick/y"
+      left: "/user/hand/left/input/thumbstick",
+      right: "/user/hand/right/input/thumbstick"
     },
     space_move: {
       left: "/user/hand/left/input/thumbstick",
-    },
-    scroll_horizontal: {
-      left: "/user/hand/left/input/thumbstick/x",
-      right: "/user/hand/right/input/thumbstick/x"
     },
     haptic: {
       left: "/user/hand/left/output/haptic",
@@ -598,15 +608,11 @@
       right: "/user/hand/right/input/trigger/value",
     },
     scroll: {
-      left: "/user/hand/left/input/thumbstick/y",
-      right: "/user/hand/right/input/thumbstick/y"
+      left: "/user/hand/left/input/thumbstick",
+      right: "/user/hand/right/input/thumbstick"
     },
     space_move: {
       left: "/user/hand/left/input/thumbstick",
-    },
-    scroll_horizontal: {
-      left: "/user/hand/left/input/thumbstick/x",
-      right: "/user/hand/right/input/thumbstick/x"
     },
     haptic: {
       left: "/user/hand/left/output/haptic",

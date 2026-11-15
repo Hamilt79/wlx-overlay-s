@@ -6,8 +6,8 @@ Changes on top of upstream WayVR:
   button, `space_move` reads the stick. Speed scales with how far you push it, past a
   configurable deadzone, and travel is horizontal along the direction you are facing. \
   Basically a speed hack \
-  The distance traveled survives a plain space reset and is only reset by the **Full playspace reset** button in Settings 
-- `space_move` defaults to the left thumbstick on OpenXR; bind `space_boost` yourself under Settings -> Bindings.
+  The distance traveled survives a plain space reset and is only reset by the **Full playspace reset** button in Settings -> Controls -> Playspace
+- `space_move` defaults to the left thumbstick on OpenXR; bind `space_boost` yourself under Settings -> Controls -> Input profiles.
 - On OpenVR both actions ship unbound, so bind them from SteamVR's controller binding UI.
 - **Space gravity toggle binding.** The `space_fling` action toggles upstream's space gravity on
   and off from a controller button, so you can stop drifting without opening the dashboard. 
@@ -20,7 +20,7 @@ Changes on top of upstream WayVR:
 - **Space gravity keeps the playspace rotation.**
 
 For the zero-gravity fling behavior this fork originally added, set gravity to 0, damping to 1.0
-and ground friction to 0 under Settings -> Playspace.
+and ground friction to 0 under Settings -> Controls -> Playspace.
 
 ![WayVR splash screen header](https://github.com/wayvr-org/wayvr/blob/guide/wayvr-readme-header.webp?raw=true)
 
@@ -61,7 +61,7 @@ There are multiple ways to install WayVR:
 
 **Note:** If you are using Monado or WiVRn, no additional setup steps are required for Flatpak Steam compatibility—most people use WayVR seamlessly with Monado/WiVRn.
 
-### SteamVR via Steam Flatpak
+### SteamVR (PC) via Steam Flatpak
 
 For users specifically running **SteamVR via Steam Flatpak**, follow these steps:
 
@@ -73,6 +73,20 @@ For users specifically running **SteamVR via Steam Flatpak**, follow these steps
 1. Restart Steam.
 1. Start SteamVR.
 1. `flatpak run --command='/path/to/squashfs-root/AppRun' com.valvesoftware.Steam`
+
+### Installing on Steam Frame
+
+Steam Frame support is experimental. Please report issues.
+
+It's possible to install and run WayVR on the Steam Frame in headless mode. You will not have access to your KDE desktop, but you will be able to run applications in 3D space around you.
+
+Steps to install on Steam Frame:
+1. Grab the latest aarch64 AppImage
+  - For nightly AppImages go [here](https://github.com/wayvr-org/wayvr/actions/workflows/build-appimage.yml) and select the topmost list item a ✅️
+  - The downloads will be on the bottom of the page (GitHub login required).
+1. Install the AppImage using GearLever
+1. (Recommended) In Frame's SteamVR settings, set overlay quality to High.
+1. Start WayVR from the taskbar (same place where you'd start Destkop)
 
 ## First Start
 

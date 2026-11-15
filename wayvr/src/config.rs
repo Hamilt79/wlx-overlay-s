@@ -9,9 +9,9 @@ use wayvr_ipc::packet_client::WvrProcessLaunchParams;
 use wlx_common::{
     astr_containers::AStrMap,
     config::{
-        AltModifier, CaptureMethod, ChromaKeyParams, DefaultPositioning, GeneralConfig,
-        HandsfreeAltTab, HandsfreePointer, InputCaptureMethod, InputEmulationMethod, PinnedApp,
-        SerializedWindowSet,
+        AltModifier, CONFIG_VERSION, CaptureMethod, ChromaKeyParams, DefaultPositioning,
+        GeneralConfig, HandsfreeAltTab, HandsfreePointer, InputCaptureMethod, InputEmulationMethod,
+        PinnedApp, SerializedWindowSet,
     },
     config_io,
     locale::Language,
@@ -148,7 +148,7 @@ pub struct AutoSettings {
     pub double_cursor_fix: bool,
     pub enable_watch: bool,
     pub sets_on_watch: bool,
-    pub hide_grab_help: bool,
+    pub show_grab_help: bool,
     pub allow_sliding: bool,
     pub focus_follows_mouse_mode: bool,
     pub left_handed_mouse: bool,
@@ -177,7 +177,7 @@ pub struct AutoSettings {
     pub space_boost_deadzone: f32,
     pub space_rotate_unlocked: bool,
     pub clock_12h: bool,
-    pub hide_username: bool,
+    pub show_username: bool,
     pub opaque_background: bool,
     pub xwayland_by_default: bool,
     pub context_menu_hold_and_release: bool,
@@ -192,6 +192,7 @@ pub struct AutoSettings {
     pub input_emulation_method: InputEmulationMethod,
     pub tutorial_graduated: bool,
     pub whisper_model: Arc<str>,
+    pub whisper_gpu: u32,
     pub default_overlay_scale: f32,
     pub color_palette: Arc<str>,
     pub snap_angle_deg: f32,
@@ -201,6 +202,8 @@ pub struct AutoSettings {
     pub default_curvature: f32,
     pub default_opacity: f32,
     pub default_positioning: DefaultPositioning,
+    pub middle_grabs_single: bool,
+    pub config_version: u32,
 }
 
 fn get_settings_path() -> PathBuf {
@@ -226,7 +229,7 @@ pub fn save_settings(config: &GeneralConfig) -> anyhow::Result<()> {
         double_cursor_fix: config.double_cursor_fix,
         enable_watch: config.enable_watch,
         sets_on_watch: config.sets_on_watch,
-        hide_grab_help: config.hide_grab_help,
+        show_grab_help: config.show_grab_help,
         allow_sliding: config.allow_sliding,
         focus_follows_mouse_mode: config.focus_follows_mouse_mode,
         left_handed_mouse: config.left_handed_mouse,
@@ -255,7 +258,7 @@ pub fn save_settings(config: &GeneralConfig) -> anyhow::Result<()> {
         space_boost_deadzone: config.space_boost_deadzone,
         space_rotate_unlocked: config.space_rotate_unlocked,
         clock_12h: config.clock_12h,
-        hide_username: config.hide_username,
+        show_username: config.show_username,
         opaque_background: config.opaque_background,
         xwayland_by_default: config.xwayland_by_default,
         context_menu_hold_and_release: config.context_menu_hold_and_release,
@@ -270,6 +273,7 @@ pub fn save_settings(config: &GeneralConfig) -> anyhow::Result<()> {
         input_emulation_method: config.input_emulation_method,
         tutorial_graduated: config.tutorial_graduated,
         whisper_model: config.whisper_model.clone(),
+        whisper_gpu: config.whisper_gpu,
         default_overlay_scale: config.default_overlay_scale,
         color_palette: config.color_palette.clone(),
         snap_angle_deg: config.snap_angle_deg,
@@ -279,6 +283,8 @@ pub fn save_settings(config: &GeneralConfig) -> anyhow::Result<()> {
         default_curvature: config.default_curvature,
         default_opacity: config.default_opacity,
         default_positioning: config.default_positioning,
+        middle_grabs_single: config.middle_grabs_single,
+        config_version: CONFIG_VERSION,
     };
 
     let json = serde_json::to_string_pretty(&conf).unwrap(); // want panic
@@ -296,6 +302,7 @@ pub struct AutoState {
     pub spawn_overlays: Vec<Arc<str>>,
     pub last_set: u32,
     pub attribs: AStrMap<Vec<BackendAttribValue>>,
+    pub state_version: u32,
 }
 
 fn get_state_path() -> PathBuf {
@@ -310,6 +317,7 @@ pub fn save_state(config: &GeneralConfig) -> anyhow::Result<()> {
         last_set: config.last_set,
         spawn_overlays: config.spawn_overlays.clone(),
         attribs: config.attribs.clone(),
+        state_version: CONFIG_VERSION,
     };
 
     let json = serde_json::to_string_pretty(&conf).unwrap(); // want panic

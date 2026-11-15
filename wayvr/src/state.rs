@@ -8,9 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use wgui::log::LogErr;
 use wgui::theme::WguiTheme;
-use wgui::{
-    gfx::WGfx, globals::WguiGlobals, renderer_vk::context::SharedContext as WSharedContext,
-};
+use wgui::{gfx::WGfx, globals::WguiGlobals, renderer::context::SharedContext as WSharedContext};
 #[cfg(feature = "pipewire")]
 use wlx_capture::pipewire::ScreenCastManager;
 use wlx_common::config::PwTokenMap;
@@ -27,7 +25,7 @@ use crate::backend;
 use crate::backend::wayvr::WvrServerState;
 use wlx_common::dash_interface::InterfaceFeats;
 
-use crate::subsystem::notifications::NotificationManager;
+use crate::subsystem::notifications::{NotificationEvent, NotificationManager};
 #[cfg(feature = "osc")]
 use crate::subsystem::osc::OscSender;
 
@@ -37,19 +35,23 @@ use crate::{
     backend::{input::InputState, task::TaskContainer},
     graphics::WGfxExtras,
     ipc::{event_queue::SyncEventQueue, ipc_server, signal::WayVRSignal},
-    subsystem::{dbus::DbusConnector, input::HidWrapper},
+    overlays::toast::{ToastQueue, toast_close, toast_tick},
+    subsystem::{
+        dbus::{DbusConnector, session::XdgDesktopSession},
+        input::HidWrapper,
+    },
 };
 
 pub struct AppState {
     pub session: AppSession,
     pub tasks: TaskContainer,
+    pub toast_queue: ToastQueue,
 
     pub gfx: Arc<WGfx>,
     pub gfx_extras: WGfxExtras,
     pub hid_provider: HidWrapper,
 
-    pub audio_system: audio::AudioSystem,
-    pub audio_sample_player: audio::SamplePlayer,
+    pub audio: Box<dyn audio::AudioProvider>,
 
     pub notifications: NotificationManager,
 
@@ -78,6 +80,7 @@ pub struct AppState {
     pub osc_sender: Option<OscSender>,
 
     pub wvr_server: Option<WvrServerState>,
+    pub _desktop_session: Option<XdgDesktopSession>,
 
     #[cfg(feature = "whisper")]
     pub whisper_sst: Option<WhisperStt>,
@@ -105,25 +108,52 @@ impl AppState {
         let session = AppSession::load(params.config);
         let wvr_signals = SyncEventQueue::new();
 
-        let wvr_server = {
-            let mut maybe_wvr = WvrServerState::new(gfx.clone(), &gfx_extras)
-                .log_err("Could not initialize WayVR Server")
-                .ok();
+        let mut wvr_server = {
+            let mut maybe_wvr =
+                WvrServerState::new(&gfx_extras, &session.config, params.capture_input)
+                    .log_err("Could not initialize WayVR Server")
+                    .ok();
             if let Some(wvr) = maybe_wvr.as_mut() {
                 wvr.config_changed(&session.config);
             }
             maybe_wvr
         };
 
+        let dbus_session = if params.session
+            && let Some(wvr) = &wvr_server
+        {
+            let wayland_display = wvr.manager.wayland_env.wayland_display_num_string();
+            let display = wvr.manager.wayland_env.display_num_string();
+            XdgDesktopSession::new(&wayland_display, &display)
+                .log_err("Could not initialize WayVR D-Bus session")
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+
+        let dbus = dbus_session
+            .as_ref()
+            .map_or_default(|session| DbusConnector::new(session.bus_address().clone()));
+
+        if let (Some(wvr), Some(dbus_session)) = (&mut wvr_server, &dbus_session) {
+            wvr.dbus_address = Some(dbus_session.bus_address().clone());
+        }
+
         let (hid_provider, mut hid_error) = HidWrapper::new(session.config.input_emulation_method);
 
         #[cfg(feature = "osc")]
         let osc_sender = crate::subsystem::osc::OscSender::new(session.config.osc_out_port).ok();
 
-        let wgui_shared = WSharedContext::new(gfx.clone())?;
+        let wgui_shared = WSharedContext::new(gfx_extras.gfx_pool.clone())?;
 
-        let mut audio_sample_player = audio::SamplePlayer::new();
-        audio_sample_player.register_sample(
+        let mut audio: Box<dyn audio::AudioProvider> = if params.no_audio {
+            Box::new(audio::DummyAudioProvider::new())
+        } else {
+            Box::new(audio::RealAudioProvider::new())
+        };
+
+        audio.register_sample(
             "key_click",
             audio::AudioSample::from_mp3(&audio::AudioSample::bytes_from_config_or_default(
                 "sound/key_click.mp3",
@@ -131,7 +161,7 @@ impl AppState {
             ))?,
         )?;
 
-        audio_sample_player.register_sample(
+        audio.register_sample(
             "toast",
             audio::AudioSample::from_mp3(&audio::AudioSample::bytes_from_config_or_default(
                 "sound/toast.mp3",
@@ -139,7 +169,7 @@ impl AppState {
             ))?,
         )?;
 
-        audio_sample_player.register_sample(
+        audio.register_sample(
             "fix_floor",
             audio::AudioSample::from_mp3(&audio::AudioSample::bytes_from_config_or_default(
                 "sound/fix_floor.mp3",
@@ -147,7 +177,7 @@ impl AppState {
             ))?,
         )?;
 
-        audio_sample_player.register_sample(
+        audio.register_sample(
             "input_grab",
             audio::AudioSample::from_mp3(&audio::AudioSample::bytes_from_config_or_default(
                 "sound/wvr_input_capture_grabbed.mp3",
@@ -155,7 +185,7 @@ impl AppState {
             ))?,
         )?;
 
-        audio_sample_player.register_sample(
+        audio.register_sample(
             "input_ungrab",
             audio::AudioSample::from_mp3(&audio::AudioSample::bytes_from_config_or_default(
                 "sound/wvr_input_capture_ungrabbed.mp3",
@@ -163,19 +193,17 @@ impl AppState {
             ))?,
         )?;
 
-        audio_sample_player.register_wgui_samples(params.wgui_globals.assets_builtin().as_mut())?;
+        audio.register_wgui_samples(params.wgui_globals.assets_builtin().as_mut())?;
 
         let mut theme = WguiTheme {
             animation_mult: 1. / session.config.ui_animation_speed,
             rounding_mult: session.config.ui_round_multiplier,
-            ..Default::default()
+            gradient_intensity: session.config.ui_gradient_intensity,
         };
-
-        let dbus = DbusConnector::default();
 
         let ipc_server = ipc_server::WayVRServer::new()?;
 
-        let mut desktop_finder = DesktopFinder::new();
+        let mut desktop_finder = DesktopFinder::new(params.wgui_globals.i18n().get_locale());
         desktop_finder.refresh();
 
         #[cfg(feature = "pipewire")]
@@ -195,11 +223,11 @@ impl AppState {
 
         let mut app_state = Self {
             tasks,
+            toast_queue: ToastQueue::default(),
             gfx,
             gfx_extras,
             hid_provider,
-            audio_system: audio::AudioSystem::new(),
-            audio_sample_player,
+            audio,
             wgui_shared,
             input_state: InputState::new(),
             screens: smallvec![],
@@ -219,6 +247,7 @@ impl AppState {
             osc_sender,
 
             wvr_server,
+            _desktop_session: dbus_session,
             #[cfg(feature = "whisper")]
             whisper_sst: None,
 
@@ -266,8 +295,17 @@ impl AppState {
         while self.executor.try_tick() {}
         self.dbus.tick();
 
-        for toast in self.notifications.drain_pending(&self.session) {
-            toast.submit(self);
+        for event in self.notifications.drain_pending(&self.session) {
+            match event {
+                NotificationEvent::Show(toast) => {
+                    toast.submit(self);
+                }
+                NotificationEvent::Close(id) => toast_close(self, id),
+            }
+        }
+
+        if let Some(id) = toast_tick(self, self.delta_time) {
+            self.notifications.notification_closed(id, 1);
         }
 
         #[cfg(feature = "whisper")]
@@ -303,6 +341,7 @@ impl AppSession {
         toast_topics.insert(ToastTopic::Error, ToastDisplayMethod::Center);
         toast_topics.insert(ToastTopic::DesktopNotification, ToastDisplayMethod::Center);
         toast_topics.insert(ToastTopic::XSNotification, ToastDisplayMethod::Center);
+        toast_topics.insert(ToastTopic::Priority, ToastDisplayMethod::Center);
 
         config.notification_topics.iter().for_each(|(k, v)| {
             toast_topics.insert(*k, *v);

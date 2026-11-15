@@ -43,14 +43,14 @@
 		"MOVE_PRESS_AND_DRAG": "Przesuń (przyciśnij i przeciągnij)",
 		"OPACITY": "Przezroczystość",
 		"POS_ANCHORED": "Przytwierdzone: Przesuwa się wraz z zestawem. Domyślnie.",
-		"POS_FLOATING": "Pływający: przesuwa się niezależnie, centruje się po wyświetleniu.",
 		"POS_HAND_L": "Podążaj za lewą ręką.",
 		"POS_HAND_R": "Podążaj za prawą ręką.",
 		"POS_HMD": "Podążaj za HMD.",
 		"POS_STATIC": "Stacjonarny: Poza jakimkolwiek zestawem, brak recentrowania.",
 		"POSITIONING": "Pozycjonowanie",
 		"RESIZE_PRESS_AND_DRAG": "Zmień rozmiar (naciśnij i przeciągnij)",
-		"RESIZE_CORNER": "Przeciągnij, aby zmienić rozmiar"
+		"RESIZE_CORNER": "Przeciągnij, aby zmienić rozmiar",
+		"POS_FLOATING": "Pływający: przesuwa się niezależnie, zapisuje wraz z kotwicą."
 	},
 	"DEFINITIONS": {
 		"ANCHORED": "Przytwierdzone",
@@ -108,7 +108,8 @@
 		"TOGGLE_CAPTURE": "Oddaj kontrolę do pulpitu",
 		"FOCUS_MODE": "Tryb skupienia (przytrzymaj Super)",
 		"CLOSE": "Zamknij aktywną aplikację",
-		"MOUSE": "Kliknięcia i przewijanie myszką przenoszą się na wskaźnik VR"
+		"MOUSE": "Kliknięcia i przewijanie myszką przenoszą się na wskaźnik VR",
+		"KEYBOARD": "Przełącz klawiaturę"
 	},
 	"GRAB": {
 		"ADJUST_DISTANCE": "Dostosuj odległość",
@@ -142,7 +143,11 @@
 		"NO_SET_SELECTED": "Żaden zestaw nie jest wybrany.",
 		"ONE_CONTROLLER_ON_FLOOR": "Połóż jeden kontroler na podłodze!",
 		"NO_KEYMAPS_CONFIGURED": "Brak skonfigurowanych układów klawiatury",
-		"NO_KEYMAPS_CONFIGURED_HELP": "Odwiedź stronę wayvr.org, aby dowiedzieć się, jak skonfigurować układy klawiatury!"
+		"NO_KEYMAPS_CONFIGURED_HELP": "Odwiedź stronę wayvr.org, aby dowiedzieć się, jak skonfigurować układy klawiatury!",
+		"STEAMVR_DASH_TITLE": "Panel SteamVR otwarty",
+		"STEAMVR_DASH_TEXT": "Zamknij pulpit SteamVR, aby zacząć korzystać z WayVR.",
+		"WAYVR_RUNNING_TITLE": "WayVR działa!",
+		"WAYVR_RUNNING_TEXT": "Spójrz na nadgarstek, by zobaczyć zegarek, lub użyj przycisku pokaż/ukryj, aby zacząć!"
 	},
 	"WATCH": {
 		"ADD_NEW_SET": "Dodaj nowy zestaw",

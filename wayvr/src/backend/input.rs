@@ -1,9 +1,8 @@
-use std::f32::consts::PI;
 use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use glam::{Affine3A, Quat, Vec2, Vec3A, Vec3Swizzles};
+use glam::{Affine3A, Quat, Vec2, Vec3A};
 
 use idmap_derive::IntegerId;
 use smallvec::{SmallVec, smallvec};
@@ -21,7 +20,7 @@ use crate::subsystem::input::InputFocus;
 use crate::windowing::backend::OverlayEventData;
 use crate::windowing::manager::OverlayWindowManager;
 use crate::windowing::window::{self, OverlayCategory, OverlayWindowData, realign, scalar_scale};
-use crate::windowing::{OverlayID, OverlaySelector};
+use crate::windowing::{OverlayID, OverlaySelector, raycast_overlay};
 
 use super::task::TaskType;
 
@@ -69,6 +68,7 @@ pub enum FocusPickState {
 pub struct InputState {
     pub hmd: Affine3A,
     pub ipd: f32,
+    pub eye_gaze: Option<Affine3A>,
     pub pointers: [Pointer; 2],
     pub devices: Vec<TrackedDevice>,
     pub handsfree_state: PointerState,
@@ -77,6 +77,13 @@ pub struct InputState {
     disable_lerp_until: Instant,
     pub head_yaw_total: f64,
     head_last_yaw: Option<f64>,
+    pub head: HeadInput,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HeadInput {
+    pub now: PointerState,
+    pub before: PointerState,
 }
 
 impl InputState {
@@ -84,6 +91,7 @@ impl InputState {
         Self {
             hmd: Affine3A::IDENTITY,
             ipd: 0.0,
+            eye_gaze: None,
             pointers: [Pointer::new(0), Pointer::new(1)],
             devices: Vec::new(),
             processes: Vec::new(),
@@ -92,7 +100,16 @@ impl InputState {
             disable_lerp_until: Instant::now(),
             head_yaw_total: 0.0,
             head_last_yaw: None,
+            head: HeadInput::default(),
         }
+    }
+
+    pub fn just_pressed(&self, action: impl Fn(&PointerState) -> bool) -> bool {
+        self.pointers
+            .iter()
+            .map(|p| (&p.now, &p.before))
+            .chain(std::iter::once((&self.head.now, &self.head.before)))
+            .any(|(now, before)| action(now) && !action(before))
     }
 
     pub fn should_disable_lerp(&self) -> bool {
@@ -189,6 +206,7 @@ impl InputState {
     pub const fn pre_update(&mut self) {
         self.pointers[0].before = self.pointers[0].now;
         self.pointers[1].before = self.pointers[1].now;
+        self.head.before = self.head.now;
     }
 
     pub fn post_update(&mut self, session: &AppSession) {
@@ -348,6 +366,8 @@ pub struct Pointer {
     pub(super) interaction: InteractionState,
     pub tracked: bool,
     pub handsfree: bool,
+    /// distance of the most recent ray hit on a wayland client window, used for drag n drop
+    pub last_wvr_hit_distance: Option<f32>,
 }
 
 impl Pointer {
@@ -364,6 +384,7 @@ impl Pointer {
             interaction: InteractionState::default(),
             tracked: false,
             handsfree: false,
+            last_wvr_hit_distance: None,
         }
     }
 
@@ -396,6 +417,8 @@ pub struct PointerState {
     pub click_modifier_right: bool,
     pub click_modifier_middle: bool,
     pub move_mouse: bool,
+    pub volume_up: bool,
+    pub volume_down: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -430,7 +453,7 @@ pub struct GrabData {
 }
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub enum PointerMode {
     #[default]
     Left,
@@ -518,6 +541,8 @@ where
         );
     }
 
+    crate::overlays::drag_item::update_position(overlays, app);
+
     [hits[0].1, hits[1].1]
 }
 
@@ -552,9 +577,23 @@ where
 
     let hovered_id = pointer.interaction.hovered_id.take();
     let (Some((mut hit, raw_hit)), haptics) = get_nearest_hit(idx, overlays, app) else {
+        if let Some(wvr_server) = app.wvr_server.as_mut() {
+            wvr_server.clear_dnd_focus(idx);
+        }
         handle_no_hit(idx, hovered_id, overlays, app);
         return (None, pending_haptics); // no hit
     };
+
+    let hit_is_wayvr = overlays
+        .iter()
+        .find(|(id, _)| *id == hit.overlay)
+        .is_some_and(|(_, overlay)| overlay.config.category == OverlayCategory::WayVR);
+
+    if hit_is_wayvr {
+        app.input_state.pointers[idx].last_wvr_hit_distance = Some(raw_hit.dist);
+    } else if let Some(wvr_server) = app.wvr_server.as_mut() {
+        wvr_server.clear_dnd_focus(idx);
+    }
 
     // focus change
     if let Some(hovered_id) = hovered_id
@@ -786,7 +825,7 @@ where
         let Some(overlay_state) = overlay.config.active_state.as_ref() else {
             continue;
         };
-        if !overlay_state.interactable && !edit_mode {
+        if (!overlay_state.interactable || overlay_state.alpha < 0.025) && !edit_mode {
             continue;
         }
 
@@ -858,10 +897,12 @@ fn start_grab(par: StartGrabParams) {
     // - not in editmode
     // - not using grab_float
     // - grabbing with one hand. (grabbing with the 2nd hand will grab the individual overlay instead)
-    let grab_anchor = !par.edit_mode
-        && !par.grab_float
-        && !app.anchor_grabbed
-        && matches!(state.positioning, Positioning::Anchored);
+    let grab_anchor = !(par.edit_mode
+        || par.grab_float
+        || app.anchor_grabbed
+        || !matches!(state.positioning, Positioning::Anchored)
+        || app.session.config.middle_grabs_single
+            && pointer.interaction.mode == PointerMode::Middle);
 
     let relative_grab_transform = if grab_anchor {
         app.anchor
@@ -909,7 +950,7 @@ fn start_grab(par: StartGrabParams) {
     )));
 
     if let Some(hand) = pointer.hand()
-        && !app.session.config.hide_grab_help
+        && app.session.config.show_grab_help
         && !pointer.handsfree
     {
         let pos = state.positioning;
@@ -1103,17 +1144,7 @@ fn ray_test(
     overlay_pose: &Affine3A,
     curvature: Option<&f32>,
 ) -> Option<RayHit> {
-    let (dist, local_pos) = curvature.map_or_else(
-        || {
-            Some(raycast_plane(
-                ray_origin,
-                Vec3A::NEG_Z,
-                overlay_pose,
-                Vec3A::NEG_Z,
-            ))
-        },
-        |curvature| raycast_cylinder(ray_origin, Vec3A::NEG_Z, overlay_pose, *curvature),
-    )?;
+    let (dist, local_pos) = raycast_overlay(ray_origin, overlay_pose, curvature.copied())?;
 
     if dist < 0.0 {
         // hit is behind us
@@ -1126,92 +1157,4 @@ fn ray_test(
         local_pos,
         dist,
     })
-}
-
-fn raycast_plane(
-    source: &Affine3A,
-    source_fwd: Vec3A,
-    plane: &Affine3A,
-    plane_norm: Vec3A,
-) -> (f32, Vec2) {
-    let plane_normal = plane.transform_vector3a(plane_norm);
-    let ray_dir = source.transform_vector3a(source_fwd);
-
-    let d = plane.translation.dot(-plane_normal);
-    let mut dist = -(d + source.translation.dot(plane_normal)) / ray_dir.dot(plane_normal);
-
-    let hit_local = plane
-        .inverse()
-        .transform_point3a(source.translation + ray_dir * dist)
-        .xy();
-
-    // hitting the backside of the plane, make the hit invalid
-    if ray_dir.dot(plane_normal) < 0.0 && dist.is_sign_positive() {
-        dist = -dist;
-    }
-
-    (dist, hit_local)
-}
-
-fn raycast_cylinder(
-    source: &Affine3A,
-    source_fwd: Vec3A,
-    plane: &Affine3A,
-    curvature: f32,
-) -> Option<(f32, Vec2)> {
-    // this is solved locally; (0,0) is the center of the cylinder, and the cylinder is aligned with the Y axis
-    let size = plane.x_axis.length();
-    let to_local = Affine3A {
-        matrix3: plane.matrix3.mul_scalar(1.0 / size),
-        translation: plane.translation,
-    }
-    .inverse();
-
-    let radius = size / (2.0 * PI * curvature);
-
-    let ray_dir = to_local.transform_vector3a(source.transform_vector3a(source_fwd));
-    let ray_origin = to_local.transform_point3a(source.translation) + Vec3A::NEG_Z * radius;
-
-    let v_dir = ray_dir.xz();
-    let v_pos = ray_origin.xz();
-
-    let l_dir = v_dir.dot(v_dir);
-    let l_pos = v_dir.dot(v_pos);
-    let c = radius.mul_add(-radius, v_pos.dot(v_pos));
-
-    let d = l_pos.mul_add(l_pos, -(l_dir * c));
-    if d < f32::EPSILON {
-        return None;
-    }
-
-    let sqrt_d = d.sqrt();
-
-    let t1 = (-l_pos - sqrt_d) / l_dir;
-    let t2 = (-l_pos + sqrt_d) / l_dir;
-
-    let mut t = t1.max(t2);
-
-    if t < f32::EPSILON {
-        return None;
-    }
-
-    let mut hit_local = ray_origin + ray_dir * t;
-    if hit_local.z > 0.0 {
-        // hitting the opposite half of the cylinder
-        return None;
-    }
-
-    let normal = Vec3A::new(hit_local.x, 0.0, hit_local.z).normalize();
-    // If hitting from the outside, flip t
-    if ray_dir.dot(normal) < 0.0 && t.is_sign_positive() {
-        t = -t;
-    }
-
-    let max_angle = 2.0 * (size / (2.0 * radius));
-    let x_angle = (hit_local.x / radius).asin();
-
-    hit_local.x = x_angle / max_angle;
-    hit_local.y /= size;
-
-    Some((t, hit_local.xy()))
 }

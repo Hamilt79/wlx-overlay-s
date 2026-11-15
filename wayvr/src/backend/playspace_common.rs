@@ -1,4 +1,6 @@
-use glam::{Affine3A, Quat, Vec2, Vec3A};
+#[cfg(test)]
+use glam::Quat;
+use glam::{Affine3A, Mat3A, Vec2, Vec3A};
 use wlx_common::config::GeneralConfig;
 
 use crate::windowing::manager::OverlayWindowManager;
@@ -8,14 +10,15 @@ pub struct SpaceGravityUpdateParams<'a> {
     pub dragging: bool,
     pub config: &'a GeneralConfig,
     pub floor_height: f32,
+
+    // current playspace offset
+    pub current_space_pos: Vec3A,
+
+    pub current_playspace_rot: Mat3A,
 }
 
 pub struct SpaceGravity {
-    velocity: Vec3A,
-    space_pos: Vec3A,
-    /// stage rotation captured when the drag ended; gravity only moves the playspace
-    space_rot: Quat,
-    /// true while gravity is actively moving the playspace
+    velocity: Vec3A, // local space
     active: bool,
 }
 
@@ -38,17 +41,13 @@ pub fn shift_world<OverlayData>(
 }
 
 pub struct SpaceGravityUpdateResult {
-    pub playspace_pose: Affine3A,
-    /// pose applied on the previous update() call
-    pub previous_pose: Affine3A,
+    pub playspace_pos_offset: Vec3A, // position difference compared to the previous update() call
 }
 
 impl SpaceGravity {
     pub fn new() -> Self {
         Self {
             velocity: Vec3A::default(),
-            space_pos: Vec3A::default(),
-            space_rot: Quat::IDENTITY,
             active: false,
         }
     }
@@ -57,22 +56,19 @@ impl SpaceGravity {
         &mut self,
         config: &GeneralConfig,
         hand_pos_diff: Vec3A,
-        space_pose: Affine3A,
+        space_rot: Mat3A,
         dt: f32,
     ) {
         if config.space_gravity_enabled {
-            self.velocity = hand_pos_diff * config.space_gravity_fling_strength / dt;
-            self.space_pos = space_pose.translation;
-            self.space_rot = Quat::from_affine3(&space_pose);
+            self.velocity =
+                space_rot.inverse() * hand_pos_diff * config.space_gravity_fling_strength / dt;
         } else {
             self.reset();
         }
     }
 
     pub fn reset(&mut self) {
-        self.velocity = Vec3A::default();
-        self.space_pos = Vec3A::default();
-        self.space_rot = Quat::IDENTITY;
+        self.velocity = Default::default();
         self.active = false;
     }
 
@@ -82,53 +78,39 @@ impl SpaceGravity {
             return None;
         }
 
-        let prev_pos = self.space_pos;
+        let mut velocity = self.velocity;
+        velocity += Vec3A::new(0.0, par.config.space_gravity_gravity * par.dt, 0.0) /* downwards gravity */;
+        velocity.y = velocity.y.min(200.0);
+        velocity *= par.config.space_gravity_damping.powf(par.dt * 10.0) /* damping */;
 
-        self.velocity.y += par.config.space_gravity_gravity * par.dt;
-
-        // terminal velocity
-        self.velocity.y = self.velocity.y.min(200.0);
-
-        self.velocity *= (par.config.space_gravity_damping).powf(par.dt * 10.0);
-
-        self.space_pos += self.velocity * par.dt;
-
-        // With the floor switched off there is nothing to land on, so neither the
-        // clamp nor the ground friction that goes with it should apply -- otherwise a
-        // fling would still be caught and slowed at the old floor height.
+        // local space
+        let prev_pos = par.current_playspace_rot.inverse() * par.current_space_pos;
+        let mut space_pos = prev_pos;
+        space_pos += velocity * par.dt;
         if par.config.space_gravity_floor_enabled {
-            self.space_pos.y = self.space_pos.y.min(par.floor_height);
-
-            if self.space_pos.y >= par.floor_height
-            /* at floor height or below */
-            {
-                // apply ground friction
-                self.velocity *= 1.0 - par.config.space_gravity_ground_friction * par.dt * 10.0;
-            }
+            space_pos.y = space_pos.y.min(par.floor_height);
         }
 
-        if self.velocity.length_squared() > 0.00003 {
-            self.active = true;
-            // Space position changed. Gravity only translates the playspace, so the
-            // rotation captured at the end of the drag is carried through unchanged --
-            // rebuilding the pose from translation alone would snap any space rotation
-            // (or the yaw applied by a recenter) back to identity.
+        // at floor height or below
+        if par.config.space_gravity_floor_enabled && space_pos.y >= par.floor_height {
+            // apply ground friction
+            velocity *= 1.0 - par.config.space_gravity_ground_friction * par.dt * 10.0;
+        }
+
+        self.velocity = velocity;
+
+        let pos_diff = space_pos - prev_pos;
+        self.active = velocity.length_squared() > 0.00003;
+        if self.active {
+            // Space position changed
             return Some(SpaceGravityUpdateResult {
-                playspace_pose: Affine3A::from_rotation_translation(
-                    self.space_rot,
-                    self.space_pos.into(),
-                ),
-                previous_pose: Affine3A::from_rotation_translation(self.space_rot, prev_pos.into()),
+                playspace_pos_offset: par.current_playspace_rot * pos_diff,
             });
         }
-
-        // velocity fell below the threshold: gravity has come to rest
-        self.active = false;
 
         None
     }
 
-    /// true while gravity is moving the playspace
     pub const fn is_active(&self) -> bool {
         self.active
     }
@@ -142,6 +124,92 @@ pub struct SpaceBoostUpdateParams<'a> {
     pub hmd: Affine3A,
     /// stick deflection: x strafes, y drives forward
     pub stick: Vec2,
+}
+
+#[cfg(test)]
+mod gravity_tests {
+    use super::*;
+
+    fn config(floor_enabled: bool) -> GeneralConfig {
+        serde_json::from_value(serde_json::json!({
+            "space_gravity_enabled": true,
+            "space_gravity_gravity": 0.0,
+            "space_gravity_damping": 1.0,
+            "space_gravity_fling_strength": 1.0,
+            "space_gravity_ground_friction": 0.0,
+            "space_gravity_floor_enabled": floor_enabled,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn floor_toggle_controls_clamping_and_ground_friction() {
+        for floor_enabled in [false, true] {
+            let mut config = config(floor_enabled);
+            config.space_gravity_ground_friction = 1.0;
+            let mut gravity = SpaceGravity::new();
+            gravity.mark_end_drag(&config, Vec3A::Y, Mat3A::IDENTITY, 1.0);
+            let result = gravity
+                .update(SpaceGravityUpdateParams {
+                    dt: 0.05,
+                    dragging: false,
+                    config: &config,
+                    floor_height: 0.0,
+                    current_space_pos: Vec3A::ZERO,
+                    current_playspace_rot: Mat3A::IDENTITY,
+                })
+                .unwrap();
+            let expected = if floor_enabled { 0.0 } else { 0.05 };
+            assert!((result.playspace_pos_offset.y - expected).abs() < 1.0e-6);
+            let expected_velocity = if floor_enabled { 0.5 } else { 1.0 };
+            assert!((gravity.velocity.y - expected_velocity).abs() < 1.0e-6);
+        }
+    }
+
+    #[test]
+    fn gravity_uses_current_stage_rotation_and_position_after_rotation() {
+        let mut config = config(true);
+        config.space_gravity_gravity = 1.0;
+        let rotation = Mat3A::from_quat(Quat::from_euler(glam::EulerRot::YXZ, 0.7, 0.8, -0.6));
+        let mut gravity = SpaceGravity::new();
+        let current_pos = rotation * Vec3A::new(2.0, -0.01, 3.0);
+        let result = gravity
+            .update(SpaceGravityUpdateParams {
+                dt: 0.5,
+                dragging: false,
+                config: &config,
+                floor_height: 0.0,
+                current_space_pos: current_pos,
+                current_playspace_rot: rotation,
+            })
+            .unwrap();
+        let after = rotation.inverse() * (current_pos + result.playspace_pos_offset);
+        assert!((after - Vec3A::new(2.0, 0.0, 3.0)).length() < 1.0e-5);
+    }
+
+    #[test]
+    fn fling_velocity_is_converted_to_stage_frame_and_reset_stops_it() {
+        let config = config(false);
+        let rotation = Mat3A::from_rotation_z(0.8);
+        let physical_velocity = Vec3A::new(1.0, -2.0, 3.0);
+        let mut gravity = SpaceGravity::new();
+        gravity.mark_end_drag(&config, physical_velocity, rotation, 1.0);
+        let result = gravity
+            .update(SpaceGravityUpdateParams {
+                dt: 0.1,
+                dragging: false,
+                config: &config,
+                floor_height: 0.0,
+                current_space_pos: Vec3A::ZERO,
+                current_playspace_rot: rotation,
+            })
+            .unwrap();
+        assert!((result.playspace_pos_offset - physical_velocity * 0.1).length() < 1.0e-5);
+        assert!(gravity.is_active());
+        gravity.reset();
+        assert!(!gravity.is_active());
+        assert_eq!(gravity.velocity, Vec3A::ZERO);
+    }
 }
 
 /// Analog stick locomotion, toggled on and off by the `space_boost` binding.

@@ -97,10 +97,13 @@
 				"SCROLL": "スクロール*"
 			},
 			"LEFT": "左手",
-			"RIGHT": "右",
+			"RIGHT": "右手",
 			"COMPONENT": "入力形式",
 			"SUBPATH": "操作ボタン",
-			"THRESHOLD": "上の値を超えると有効\n下の値を下回ると無効"
+			"THRESHOLD": "上の値を超えると有効\n下の値を下回ると無効",
+			"CHORD": "コード",
+			"CHORD_ADD_INPUT": "コード入力の追加",
+			"CHORD_INPUT_HAND": "入力側の手"
 		},
 		"BROWSE_ONLINE_CATALOG": "オンラインカタログを見る...",
 		"BROWSE_SKYMAPS": "スカイマップを選択",
@@ -139,8 +142,6 @@
 		"HANDSFREE_POINTER_HELP": "コントローラーがない時に使用する入力方式。\n左手のピンチで掴み、右手のピンチでクリック。",
 		"HANDSFREE_ALT_TAB": "アプリ切替の方向",
 		"HANDSFREE_ALT_TAB_HELP": "Super+Xを押しながら目的のウィンドウに向け、離すとフォーカスが切り替わる。",
-		"HIDE_GRAB_HELP": "掴み方のヒントを隠す",
-		"HIDE_USERNAME": "ユーザー名を隠す",
 		"INPUT_EMULATION_METHOD": "入力エミュレーション方式",
 		"INPUT_EMULATION_METHOD_HELP": "マウスやキーボードの入力が\n反応しない場合はここを変更してください。",
 		"INPUT_CAPTURE_METHOD": "入力キャプチャ方式",
@@ -156,7 +157,6 @@
 		"LEFT_HANDED_MOUSE": "左利きマウス",
 		"LEFT_HANDED_MOUSE_HELP": "マウスボタンを入れ替えて使用する場合にチェック",
 		"LONG_PRESS_DURATION": "長押し時間",
-		"LOOK_AND_FEEL": "外観と操作感",
 		"MISC": "その他",
 		"NOTIFICATIONS_ENABLED": "通知を有効にする",
 		"NOTIFICATIONS_SOUND_ENABLED": "通知音",
@@ -198,8 +198,6 @@
 		"SAVE_PLAYSPACE_CENTER_HELP": "現在のプレイスペースを、プレイスペースリセットのバインディングに使用する。",
 		"RESET_PLAYSPACE_CENTER": "プレイスペースの中心をリセット",
 		"RESET_PLAYSPACE_CENTER_HELP": "設定済みのプレイスペースの中心点をリセットする。",
-		"RESTART_SOFTWARE": "ソフトウェアを再起動",
-		"RESTART_SOFTWARE_HELP": "再起動が必要な設定を適用する",
 		"ROUND_MULTIPLIER": "UIの角の丸み",
 		"SCREEN_RENDER_DOWN": "低解像度で画面をレンダリング",
 		"SCREEN_RENDER_DOWN_HELP": "高解像度ディスプレイでのジャギーを軽減する",
@@ -209,7 +207,6 @@
 		"SNAP_ANGLE_DEG_HELP": "掴んでいるウィンドウが、ピッチ軸とロール軸でこの角度にスナップします。",
 		"ENABLE_WATCH": "ウォッチを有効にする",
 		"SETS_ON_WATCH": "ウォッチにセットを表示",
-		"SHOW_WELCOME_SCREEN": "ウェルカムスクリーンを表示",
 		"SKYBOX": "スカイマップ",
 		"SKYMAP_ALREADY_DOWNLOADED": "このスカイマップはすでにダウンロード済みです。操作を選択してください。",
 		"SPACE_DRAG": "プレイスペース",
@@ -253,7 +250,32 @@
 		"STATISTICS": "統計",
 		"ROTATIONS": "HMD回転数",
 		"SESSION_TIME": "セッション時間",
-		"LENS_SEPARATION_MM": "レンズ間隔 (mm)"
+		"LENS_SEPARATION_MM": "レンズ間隔 (mm)",
+		"MIDDLE_GRABS_SINGLE": "中クリック修飾キーで個別に掴む",
+		"MIDDLE_GRABS_SINGLE_HELP": "中クリック修飾キー（紫色のレーザー）で掴むと、\nセット全体ではなく個別のオーバーレイを掴むことができる",
+		"DIAGNOSTICS_REASON": {
+			"PACTL": "スピーカー・マイクの制御およびオーディオカードの切り替えに必要",
+			"CAGE": "一部のX11アプリで互換性問題が発生する場合に推奨（互換モード）",
+			"XWAYLAND_SATELLITE": "X11 (Xwayland) アプリケーションをネイティブモードで動作させたい場合に推奨",
+			"XDG_OPEN": "URLやSteamゲームの起動に必要"
+		},
+		"DIAGNOSTICS": {
+			"CPU_ACCESSIBLE_VRAM": "CPUアクセス可能VRAM: {NUM} MiB",
+			"TITLE": "診断",
+			"ENABLE_REBAR": "VRパフォーマンスを最適化するため、BIOS設定でresizable BARを有効にして下さい"
+		},
+		"TUTORIAL": "チュートリアル",
+		"RESTART_WAYVR": "WayVRを再起動",
+		"CLOSE_WAYVR": "WayVRを閉じる",
+		"SPEECH_TO_TEXT": "音声入力",
+		"WHISPER_GPU_SELECT": "GPUを選択",
+		"SHOW_USERNAME": "ユーザー名を表示",
+		"SOUND": "サウンド",
+		"APPEARANCE": "外観",
+		"OVERLAYS": "オーバーレイ",
+		"SHOW_GRAB_HELP": "掴み方のヘルプを表示",
+		"WATCH": "ウォッチ",
+		"VARIOUS": "その他"
 	},
 	"APPLICATION_LAUNCHER": "アプリランチャー",
 	"APPLICATION_STARTED": "アプリが起動しました",
@@ -270,7 +292,8 @@
 		"SETTINGS": "オーディオ設定",
 		"SPEAKERS": "スピーカー",
 		"SPEAKERS_SET_SUCCESSFULLY": "スピーカーを設定完了",
-		"VOLUME": "音量"
+		"VOLUME": "音量",
+		"SWITCH_TO_THIS_DEVICE": "このデバイスに切り替え"
 	},
 	"CLOSE_WINDOW": "ウィンドウを閉じる",
 	"CREATION_DATE": "作成日",
@@ -295,8 +318,6 @@
 		"DOUBLE_PRESS_TO_TOGGLE": "セットの表示、再中心化、または非表示にするには、Bボタン（Index）またはYボタン（Meta）をダブルプレスして下さい。今すぐ試してみよう。",
 		"FEATURES_DOCUMENTATION": "他にもカスタマイズ次第で多くの機能が活用できます。詳細はドキュメントを確認してください：",
 		"FINISH_TUTORIAL": "チュートリアルを終了",
-		"GRAB_BOTH_HANDS": "セット内の特定のオーバーレイを移動させるには、両手で掴んでください。",
-		"GRAB_ONE_HAND": "片手で掴んでセットを移動させよう。",
 		"GREETING": "ようこそ！",
 		"GUIDE_INTRO": "まずは基本操作から案内する。",
 		"LASER_COLORS": "レーザーの色",
@@ -311,7 +332,11 @@
 		"RIGHT_CLICK_MODE_ORANGE_LASER": "右クリックモード：オレンジ色のレーザー",
 		"THANKS_FOR_INSTALLING": "WayVRをインストールしてくれてありがとう！",
 		"WATCH": "ウォッチ",
-		"WORKING_SET": "使用中のセット"
+		"WORKING_SET": "使用中のセット",
+		"SHOWHIDE_TOGGLE_HELP": "仮想ワークスペースの表示、非表示、または再中心化を行うには：\nFrame: View+LB,\nIndex: Bボタンを2回押し,\nMeta: Yボタンを2回押し。\n今すぐ試そう。",
+		"GRAB_KBD": "キーボードを掴んでセットを移動させる。",
+		"GRAB_OVERLAY": "他の要素を掴むと、個別に移動できる。",
+		"SHOW_HIDE_RECENTER": "表示/非表示/中心リセット"
 	},
 	"DOWNLOAD_AGAIN": "再ダウンロード",
 	"DOWNLOADING_FILE": "ファイルをダウンロード中...",
@@ -355,5 +380,18 @@
 	"ADD_TO_FAVOURITES": "固定済みアプリに追加",
 	"ADD_TO_FAVOURITES_HINT": "プリセットを保存し、アプリドロワーに固定する",
 	"REMOVE_FROM_FAVOURITES": "固定済みアプリから外す",
-	"EMPTY": "なし"
+	"EMPTY": "なし",
+	"INSTALLED": "インストール済み",
+	"NOT_INSTALLED": "未インストール",
+	"POWER_OPTIONS": {
+		"TITLE": "電源オプション",
+		"SHUTDOWN": "シャットダウン",
+		"SUSPEND": "サスペンド",
+		"SHUTDOWN_ARE_YOU_SURE": "コンピューターをシャットダウンしてもよろしいですか？",
+		"NOT_SUPPORTED": "電源オプションには systemd または elogind が必要です。",
+		"SUSPEND_ARE_YOU_SURE": "コンピューターをスリープ状態にしますか？"
+	},
+	"YES": "はい",
+	"NO": "いいえ",
+	"RESET_SPACE_DRAG": "プレイスペースのドラッグをリセット"
 }

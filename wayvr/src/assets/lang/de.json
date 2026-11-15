@@ -43,14 +43,14 @@
 		"MOVE_PRESS_AND_DRAG": "Bewegen (drücken & ziehen)",
 		"OPACITY": "Undurchsichtigkeit",
 		"POS_ANCHORED": "Verankert: Bewegt sich gemeinsam mit dem Set. Standard.",
-		"POS_FLOATING": "Schwebend: Bewegt sich unabhängig, zentriert sich beim Anzeigen neu.",
 		"POS_HAND_L": "Folgt der linken Hand.",
 		"POS_HAND_R": "Rechter Hand folgen.",
 		"POS_HMD": "Folgt dem HMD.",
 		"POS_STATIC": "Statisch: Nicht Teil eines Sets, kein Recenter.",
 		"POSITIONING": "Positionierung",
 		"RESIZE_PRESS_AND_DRAG": "Größe ändern (drücken & ziehen)",
-		"RESIZE_CORNER": "Zum Vergrößern ziehen"
+		"RESIZE_CORNER": "Zum Vergrößern ziehen",
+		"POS_FLOATING": "Schwebend: Bewegt sich unabhängig, wird mit dem Anker gespeichert."
 	},
 	"DEFINITIONS": {
 		"ANCHORED": "Verankert",
@@ -108,7 +108,8 @@
 		"TOGGLE_CAPTURE": "Kontrolle an Desktop zurückgeben",
 		"FOCUS_MODE": "Fokus-Modus (Super halten)",
 		"CLOSE": "Fokussierte App schließen",
-		"MOUSE": "Echte Mausklicks & Scrollen wirken ebenfalls als VR-Pointer"
+		"MOUSE": "Echte Mausklicks & Scrollen wirken ebenfalls als VR-Pointer",
+		"KEYBOARD": "Tastatur umschalten"
 	},
 	"GRAB": {
 		"ADJUST_DISTANCE": "Entfernung anpassen",
@@ -142,7 +143,11 @@
 		"NO_SET_SELECTED": "Kein Set ausgewählt.",
 		"ONE_CONTROLLER_ON_FLOOR": "Einen Controller auf den Boden legen!",
 		"NO_KEYMAPS_CONFIGURED": "Keine Tastaturbelegungen konfiguriert",
-		"NO_KEYMAPS_CONFIGURED_HELP": "Besuch wayvr.org, um zu erfahren, wie du deine Tastaturlayouts einrichtest!"
+		"NO_KEYMAPS_CONFIGURED_HELP": "Besuch wayvr.org, um zu erfahren, wie du deine Tastaturlayouts einrichtest!",
+		"STEAMVR_DASH_TITLE": "SteamVR Dashboard geöffnet",
+		"STEAMVR_DASH_TEXT": "SteamVR-Dashboard schließen, um WayVR zu nutzen.",
+		"WAYVR_RUNNING_TITLE": "WayVR läuft!",
+		"WAYVR_RUNNING_TEXT": "Schau auf dein Handgelenk für die Watch oder nutze die Ein/Aus-Belegung, um zu starten!"
 	},
 	"WATCH": {
 		"ADD_NEW_SET": "Neues Set hinzufügen",
