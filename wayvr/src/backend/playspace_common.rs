@@ -119,9 +119,10 @@ impl SpaceGravity {
 pub struct SpaceBoostUpdateParams<'a> {
     pub dt: f32,
     pub config: &'a GeneralConfig,
-    /// HMD pose expressed in the same frame as the stage offset translation, i.e. the
-    /// current offset multiplied by the runtime-reported HMD pose
+    /// Runtime-reported HMD pose in the game's stage frame.
     pub hmd: Affine3A,
+    /// Maps the game's stage frame into the frame containing the offset translation.
+    pub stage_offset: Affine3A,
     /// stick deflection: x strafes, y drives forward
     pub stick: Vec2,
 }
@@ -272,8 +273,10 @@ impl SpaceBoost {
         // than jumping straight to a fraction of full speed
         let throttle = ((deflection - deadzone) / (1.0 - deadzone)).clamp(0.0, 1.0);
 
-        // flatten the HMD forward onto the horizontal plane: looking up or down must not
-        // send the playspace vertically
+        // Flatten in the game's stage frame, before applying the playspace rotation.
+        // The physical room's horizontal plane can be tilted relative to the game's
+        // floor after space rotate, so flattening in the offset frame causes climbing
+        // or sinking in-game.
         let forward = par.hmd.transform_vector3a(Vec3A::NEG_Z);
         let forward = Vec3A::new(forward.x, 0.0, forward.z).normalize_or_zero();
         if forward == Vec3A::ZERO {
@@ -287,8 +290,89 @@ impl SpaceBoost {
             return None;
         }
 
-        let delta = heading * (-throttle * par.config.space_boost_speed * par.dt);
+        let delta = par.stage_offset.transform_vector3a(heading)
+            * (-throttle * par.config.space_boost_speed * par.dt);
         self.offset += delta;
         Some(delta)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn boost_config() -> GeneralConfig {
+        serde_json::from_str(r#"{"space_boost_speed":3.0,"space_boost_deadzone":0.1}"#)
+            .expect("default config")
+    }
+
+    #[test]
+    fn stick_movement_stays_on_game_floor_after_space_rotation() {
+        let config = boost_config();
+        let rotations = [
+            Quat::IDENTITY,
+            Quat::from_rotation_y(1.2),
+            Quat::from_rotation_x(0.8),
+            Quat::from_rotation_z(-1.1),
+            Quat::from_euler(glam::EulerRot::YXZ, 1.2, 0.8, -0.6),
+        ];
+
+        for rotation in rotations {
+            for stick in [Vec2::Y, -Vec2::Y, Vec2::X, -Vec2::X, Vec2::ONE.normalize()] {
+                let mut boost = SpaceBoost::new();
+                boost.toggle();
+                let mut stage =
+                    Affine3A::from_rotation_translation(rotation, glam::Vec3::new(2.0, 1.0, -3.0));
+                // Keep the physical head fixed while the offset changes, as a runtime
+                // does. Its reported pose is relative to the offset game stage.
+                let physical_hmd = Affine3A::from_rotation_translation(
+                    Quat::from_rotation_y(0.3),
+                    glam::Vec3::new(0.0, 1.7, 0.0),
+                );
+                let initial_height = (stage.inverse() * physical_hmd).translation.y;
+
+                for _ in 0..120 {
+                    let delta = boost
+                        .update(&SpaceBoostUpdateParams {
+                            dt: 1.0 / 60.0,
+                            config: &config,
+                            hmd: stage.inverse() * physical_hmd,
+                            stage_offset: stage,
+                            stick,
+                        })
+                        .expect("movement");
+                    let game_delta = stage.inverse().transform_vector3a(delta);
+                    assert!(game_delta.y.abs() < 1.0e-5, "{rotation:?}: {game_delta:?}");
+                    assert!((delta.length() - 0.05).abs() < 1.0e-5);
+                    stage.translation += delta;
+                }
+
+                let final_height = (stage.inverse() * physical_hmd).translation.y;
+                assert!((final_height - initial_height).abs() < 1.0e-4);
+            }
+        }
+    }
+
+    #[test]
+    fn stick_heading_ignores_head_pitch_and_preserves_direction() {
+        let config = boost_config();
+        for pitch in [-1.0, 0.0, 1.0] {
+            let mut boost = SpaceBoost::new();
+            boost.toggle();
+            let stage = Affine3A::from_quat(Quat::from_euler(glam::EulerRot::YXZ, 0.7, -0.8, 0.4));
+            for (stick, expected) in [(Vec2::Y, Vec3A::Z), (Vec2::X, Vec3A::NEG_X)] {
+                let delta = boost
+                    .update(&SpaceBoostUpdateParams {
+                        dt: 1.0,
+                        config: &config,
+                        hmd: Affine3A::from_rotation_x(pitch),
+                        stage_offset: stage,
+                        stick,
+                    })
+                    .expect("movement");
+                let game_delta = stage.inverse().transform_vector3a(delta);
+                assert!((game_delta - expected * 3.0).length() < 1.0e-5);
+            }
+        }
     }
 }

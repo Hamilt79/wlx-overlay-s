@@ -598,7 +598,8 @@ impl PlayspaceMover {
         let Some(delta) = self.boost.update(&SpaceBoostUpdateParams {
             dt: app.delta_time,
             config: &app.session.config,
-            hmd: base * app.input_state.hmd,
+            hmd: app.input_state.hmd,
+            stage_offset: base,
             stick,
         }) else {
             // cache the base anyway: it is still correct, just unused this frame
