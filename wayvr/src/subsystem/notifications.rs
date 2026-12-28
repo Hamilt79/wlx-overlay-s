@@ -360,6 +360,15 @@ fn parse_dbus(msg: &dbus::Message) -> anyhow::Result<(u32, BakedToast)> {
     let _: dbus::arg::PropMap = args.read()?;
     let expire_timeout: i32 = args.read()?;
 
+    // Mirrored Notify calls do not give us the desktop server's assigned ID,
+    // so we cannot match its later dismissal to this toast. Give persistent
+    // desktop notifications the default lifetime rather than blocking the queue.
+    let expire_timeout = if expire_timeout == 0 {
+        -1
+    } else {
+        expire_timeout
+    };
+
     Ok((
         replaces_id,
         bake_notification(app_name, summary, body, expire_timeout, false),
